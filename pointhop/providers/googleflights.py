@@ -18,9 +18,9 @@ SEAT = {"economy": "ECONOMY", "premium": "PREMIUM_ECONOMY", "business": "BUSINES
 
 def available() -> bool:
     try:
-        import fli  # noqa: F401
+        import fli.search  # noqa: F401
         return True
-    except ImportError:
+    except Exception:  # missing or broken install: fall back to sample data
         return False
 
 
