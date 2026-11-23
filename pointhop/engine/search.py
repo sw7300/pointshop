@@ -127,6 +127,66 @@ def _price(trip_offers: list[Offer], layovers: list[Layover], p: SearchParams) -
     return trip
 
 
+def _flight_key(o: Offer) -> tuple:
+    return tuple(seg.flight_no.replace(" ", "").upper() for seg in o.segments)
+
+
+def _cash_index(cache: "OfferCache") -> dict:
+    """Cheapest cash fare per exact flight(s) and per route and day, from everything fetched."""
+    by_flight: dict[tuple, float] = {}
+    by_route: dict[tuple, float] = {}
+    for offers in cache._cache.values():
+        for o in offers:
+            if o.is_award:
+                continue
+            fk = _flight_key(o)
+            by_flight[fk] = min(by_flight.get(fk, 1e12), o.cash_usd)
+            rk = (o.origin, o.destination, o.depart.date())
+            if o.stops == 0:
+                by_route[rk] = min(by_route.get(rk, 1e12), o.cash_usd)
+    return {"flight": by_flight, "route": by_route}
+
+
+def _with_points_value(d: dict, trip: Trip, idx: dict, p: SearchParams) -> dict:
+    """Add what each points ticket would cost in cash and what the points are worth on it.
+
+    Same flight in cash is the fair comparison; when that isn't found we fall back
+    to the cheapest nonstop cash fare on the same route that day (marked as such).
+    """
+    worth_total = taxes_total = 0.0
+    miles_total = 0
+    value_at_your_rate = 0.0
+    complete = True
+    for o, td in zip(trip.tickets, d["tickets"]):
+        if not o.is_award:
+            continue
+        cash = idx["flight"].get(_flight_key(o))
+        same = cash is not None
+        if cash is None and o.stops == 0:
+            cash = idx["route"].get((o.origin, o.destination, o.depart.date()))
+        if cash is None:
+            complete = False
+            continue
+        cpp = (cash - o.cash_usd) / o.miles * 100 if o.miles else None
+        td.update({"cash_equiv": round(cash, 2), "cash_equiv_same_flight": same,
+                   "cpp_achieved": round(cpp, 2) if cpp is not None else None})
+        worth_total += cash
+        taxes_total += o.cash_usd
+        miles_total += o.miles
+        rate = p.cpp.get(o.program, PROGRAMS.get(o.program, {}).get("default_cpp", 1.2))
+        value_at_your_rate += o.miles * rate / 100
+    if miles_total:
+        cpp = (worth_total - taxes_total) / miles_total * 100
+        your = value_at_your_rate / miles_total * 100
+        d["points_value"] = {
+            "cpp": round(cpp, 2), "your_cpp": round(your, 2),
+            "cash_for_points_tickets": round(worth_total, 2),
+            "savings": round(worth_total - taxes_total - value_at_your_rate, 2),
+            "complete": complete,
+        }
+    return d
+
+
 def search(p: SearchParams, providers) -> dict:
     cache = OfferCache(providers)
     paths = _paths(p)
@@ -208,7 +268,9 @@ def search(p: SearchParams, providers) -> dict:
     for t in spread(trips, p.limit):
         chosen.setdefault(id(t), t)
     combined = sorted(chosen.values(), key=lambda t: (t.affordable is False, t.effective_usd, duration(t)))
-    as_dict = {id(t): {**t.to_dict(), "travel_minutes": round(duration(t))} for t in combined}
+    cash_index = _cash_index(cache)
+    as_dict = {id(t): _with_points_value({**t.to_dict(), "travel_minutes": round(duration(t))}, t, cash_index, p)
+               for t in combined}
 
     by_type = {"all": [as_dict[id(t)] for t in combined]}
     best = {}

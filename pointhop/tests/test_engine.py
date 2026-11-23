@@ -304,3 +304,26 @@ class SeatsAeroRefreshTests(unittest.TestCase):
     def test_refresh_without_key(self):
         import providers.seatsaero as sa
         self.assertFalse(sa.refresh(["a"], api_key="")["ok"] if sa.key() == "" else False)
+
+
+class PointsValueTests(unittest.TestCase):
+    def test_compares_points_ticket_with_same_flight_in_cash(self):
+        offers = [
+            offer("TLV", "EWR", "2027-03-01T10:00", "2027-03-01T15:00", 900, flight="UA 91"),
+            offer("TLV", "EWR", "2027-03-01T10:00", "2027-03-01T15:00", 60, "united", 40000, flight="UA 91"),
+            offer("TLV", "EWR", "2027-03-01T23:00", "2027-03-02T04:00", 500, flight="LY 1"),
+        ]
+        r = search(SearchParams("TLV", "EWR", DAY, max_tickets=1, cpp={"united": 1.2}), [FakeProvider(offers)])
+        [trip] = [t for t in r["trips_by_type"]["all"] if t["payment_type"] == "points"]
+        tk = trip["tickets"][0]
+        self.assertEqual((tk["cash_equiv"], tk["cash_equiv_same_flight"]), (900, True))
+        self.assertAlmostEqual(tk["cpp_achieved"], 2.1)              # (900 - 60) / 40000
+        pv = trip["points_value"]
+        self.assertEqual((pv["cpp"], pv["your_cpp"], pv["savings"]), (2.1, 1.2, 360.0))  # 840 - 480
+
+    def test_falls_back_to_cheapest_nonstop_that_day(self):
+        offers = [offer("TLV", "EWR", "2027-03-01T23:00", "2027-03-02T04:00", 500, flight="LY 1"),
+                  offer("TLV", "EWR", "2027-03-01T10:00", "2027-03-01T15:00", 60, "united", 40000, flight="UA 91")]
+        r = search(SearchParams("TLV", "EWR", DAY, max_tickets=1), [FakeProvider(offers)])
+        [trip] = [t for t in r["trips_by_type"]["all"] if t["payment_type"] == "points"]
+        self.assertEqual((trip["tickets"][0]["cash_equiv"], trip["tickets"][0]["cash_equiv_same_flight"]), (500, False))
