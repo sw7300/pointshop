@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from .airports import pick_hubs, distance_km, known, AIRPORTS
+from .airports import pick_hubs, distance_km, known, utc_offset_hours, AIRPORTS
 from .models import Layover, Offer, Trip
 from .programs import PROGRAMS, active_bonuses, mile_rate, plan_funding
 
@@ -26,6 +26,12 @@ class SearchParams:
     hide_programs: set[str] = field(default_factory=set)  # award programs to leave out
     flex_days: int = 0                   # also try leaving this many days before/after
     bonuses: list[dict] | None = None    # transfer bonuses; None = the built-in current ones
+    hubs: list[str] | None = None        # None = choose automatically
+    max_hubs: int = 8
+    cpp: dict[str, float] = field(default_factory=dict)       # cents per point, by program or card
+    balances: dict[str, int] = field(default_factory=dict)    # programs and card currencies
+    limit: int = 250                     # trips returned (the page sorts and filters them)
+    per_route: int = 12                  # at most this many trips through the same cities, same payment type
 
     def active_bonuses(self) -> dict:
         if not hasattr(self, "_bonus_cache"):
@@ -37,12 +43,6 @@ class SearchParams:
         today = date.today()
         days = [self.depart_date + timedelta(days=i) for i in range(-self.flex_days, self.flex_days + 1)]
         return [d for d in days if d >= today] or [self.depart_date]
-    hubs: list[str] | None = None        # None = choose automatically
-    max_hubs: int = 8
-    cpp: dict[str, float] = field(default_factory=dict)       # cents per point, by program
-    balances: dict[str, int] = field(default_factory=dict)    # programs and card currencies
-    limit: int = 250                     # trips returned (the page sorts and filters them)
-    per_route: int = 12                  # at most this many trips through the same cities, same payment type
 
 
 class OfferCache:
@@ -142,7 +142,8 @@ def _price(trip_offers: list[Offer], layovers: list[Layover], p: SearchParams) -
 
 
 def _flight_key(o: Offer) -> tuple:
-    return tuple(seg.flight_no.replace(" ", "").upper() for seg in o.segments)
+    """Every flight number on the ticket, e.g. ('UA91', 'UA123'), however it was listed."""
+    return tuple(n.replace(" ", "").upper() for seg in o.segments for n in seg.flight_no.split(",") if n.strip())
 
 
 def _cash_index(cache: "OfferCache") -> dict:
@@ -275,10 +276,11 @@ def search(p: SearchParams, providers) -> dict:
 
     def duration(t: Trip) -> float:
         """Door-to-door minutes, corrected for time zones where we know them."""
-        mins = (t.tickets[-1].arrive - t.tickets[0].depart).total_seconds() / 60
-        a, b = t.tickets[0].origin, t.tickets[-1].destination
-        if a in AIRPORTS and b in AIRPORTS:
-            mins -= (AIRPORTS[b][3] - AIRPORTS[a][3]) * 60
+        first, last = t.tickets[0], t.tickets[-1]
+        mins = (last.arrive - first.depart).total_seconds() / 60
+        oa, ob = utc_offset_hours(first.origin, first.depart), utc_offset_hours(last.destination, last.arrive)
+        if oa is not None and ob is not None:
+            mins -= (ob - oa) * 60
         return mins
 
     # Trips you can pay for first, then by real cost.

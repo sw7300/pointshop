@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
 
-from engine.airports import AIRPORTS, airports_in
+from engine.airports import airports_in, utc_offset_hours
 from engine.models import Offer, Segment
 from engine.programs import PROGRAMS, SEATS_AERO_SOURCES
 from providers.base import Blocked
@@ -40,25 +40,35 @@ def _parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "")).replace(tzinfo=None)
 
 
-def _local_times(segments: list[dict], total_minutes: int | None) -> bool:
+def _utc_vote(segments: list[dict], total_minutes: int | None) -> bool | None:
     """seats.aero's time format doesn't say whether times are local or UTC.
-    Check against the trip's real duration: if arrival minus departure already
-    equals the flight time across different time zones, the times are UTC."""
+    A trip across time zones tells us: if arrival minus departure already equals
+    the real flight time, the times are UTC; if it's off by the time-zone gap,
+    they're local. Returns True (UTC), False (local) or None (can't tell)."""
     if not segments or not total_minutes:
-        return True
+        return None
     a, b = segments[0].get("OriginAirport"), segments[-1].get("DestinationAirport")
-    if a not in AIRPORTS or b not in AIRPORTS:
+    try:
+        dep, arr = _parse_time(segments[0]["DepartsAt"]), _parse_time(segments[-1]["ArrivesAt"])
+    except (KeyError, ValueError):
+        return None
+    oa, ob = utc_offset_hours(a, dep), utc_offset_hours(b, arr)
+    if oa is None or ob is None or abs(ob - oa) < 1:
+        return None
+    naive = (arr - dep).total_seconds() / 60
+    as_local = naive - (ob - oa) * 60
+    if abs(naive - total_minutes) <= 30 and abs(as_local - total_minutes) > 30:
         return True
-    shift = (AIRPORTS[b][3] - AIRPORTS[a][3]) * 60
-    if abs(shift) < 60:
-        return True
-    naive = (_parse_time(segments[-1]["ArrivesAt"]) - _parse_time(segments[0]["DepartsAt"])).total_seconds() / 60
-    return abs(naive - total_minutes) > 30  # differs by the time-zone gap -> local times
+    if abs(as_local - total_minutes) <= 30 and abs(naive - total_minutes) > 30:
+        return False
+    return None
 
 
 def _to_local(t: datetime, airport: str, utc: bool) -> datetime:
-    if utc and airport in AIRPORTS:
-        return t + timedelta(hours=AIRPORTS[airport][3])
+    if utc:
+        off = utc_offset_hours(airport, t)
+        if off is not None:
+            return t + timedelta(hours=off)
     return t
 
 
@@ -87,6 +97,19 @@ def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict 
     stats = stats if stats is not None else {}
     bump = lambda k, n=1: stats.__setitem__(k, stats.get(k, 0) + n)
     offers, seen = [], set()
+
+    # Decide local vs UTC once for the whole response, from every trip that can tell.
+    votes = []
+    for avail in data or []:
+        for trip in avail.get("AvailabilityTrips") or []:
+            segs = sorted(trip.get("AvailabilitySegments") or [], key=lambda s: s.get("Order", 0)) \
+                or _segments_from_trip(trip, avail)
+            v = _utc_vote(segs, trip.get("TotalDuration"))
+            if v is not None:
+                votes.append(v)
+    times_are_utc = bool(votes) and sum(votes) > len(votes) / 2
+    if votes:
+        stats["times_utc" if times_are_utc else "times_local"] = stats.get("times_utc" if times_are_utc else "times_local", 0) + 1
     for avail in data or []:
         bump("listings")
         source = avail.get("Source", "")
@@ -102,9 +125,11 @@ def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict 
             if (trip.get("Cabin") or "").lower() != cabin or not trip.get("MileageCost"):
                 bump("other_cabin")
                 continue
-            if trip.get("ID") in seen:
-                continue
-            seen.add(trip.get("ID"))
+            tid = trip.get("ID")
+            if tid:
+                if tid in seen:
+                    continue
+                seen.add(tid)
             segs_raw = sorted(trip.get("AvailabilitySegments") or [], key=lambda s: s.get("Order", 0))
             if not segs_raw:
                 # Search results often leave out the flight-by-flight list; the trip
@@ -113,13 +138,12 @@ def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict 
                 if not segs_raw:
                     bump("no_flight_details")
                     continue
-            local = _local_times(segs_raw, trip.get("TotalDuration"))
             segs = tuple(
                 Segment(
                     flight_no=_flight_no(s.get("FlightNumber", "")),
                     origin=s["OriginAirport"], destination=s["DestinationAirport"],
-                    depart=_to_local(_parse_time(s["DepartsAt"]), s["OriginAirport"], not local),
-                    arrive=_to_local(_parse_time(s["ArrivesAt"]), s["DestinationAirport"], not local),
+                    depart=_to_local(_parse_time(s["DepartsAt"]), s["OriginAirport"], times_are_utc),
+                    arrive=_to_local(_parse_time(s["ArrivesAt"]), s["DestinationAirport"], times_are_utc),
                     carrier=s.get("Carrier") or s.get("FlightNumber", "")[:2],
                 )
                 for s in segs_raw

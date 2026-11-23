@@ -4,6 +4,7 @@ utc_offset is standard time (used only by the sample data generator).
 Add rows here to make more hubs available.
 """
 import math
+from datetime import datetime
 
 AIRPORTS = {
     # code: (city, lat, lon, utc_offset_hours)
@@ -123,6 +124,45 @@ AIRPORTS = {
     "TBS": ("Tbilisi", 41.67, 44.95, 4),
     "BUS": ("Batumi", 41.61, 41.60, 4),
 }
+
+# Real time-zone rules (summer time included). AIRPORTS' fixed offsets are the fallback.
+_TZ_GROUPS = {
+    "Asia/Jerusalem": "TLV", "Europe/Athens": "ATH SKG HER CHQ RHO JTR JMK CFU KGS ZTH",
+    "Asia/Nicosia": "LCA PFO", "Europe/Istanbul": "IST SAW AYT DLM BJV",
+    "Europe/Rome": "FCO MXP LIN BGY CIA CTA PMO CAG OLB NAP", "Europe/Vienna": "VIE",
+    "Europe/Budapest": "BUD", "Europe/Warsaw": "WAW", "Europe/Prague": "PRG",
+    "Europe/Berlin": "MUC FRA BER", "Europe/Zurich": "ZRH", "Europe/Paris": "CDG ORY BVA",
+    "Europe/Amsterdam": "AMS", "Europe/Brussels": "BRU", "Europe/Copenhagen": "CPH",
+    "Europe/London": "LHR LGW STN LTN LCY", "Europe/Dublin": "DUB",
+    "Europe/Madrid": "MAD BCN PMI IBZ MAH AGP ALC SVQ", "Atlantic/Canary": "TFS LPA ACE FUE",
+    "Europe/Lisbon": "LIS OPO FAO", "Atlantic/Madeira": "FNC", "Atlantic/Reykjavik": "KEF",
+    "Asia/Dubai": "DXB AUH SHJ DWC", "Asia/Qatar": "DOH", "Asia/Kolkata": "BOM DEL",
+    "Asia/Bangkok": "BKK", "Asia/Singapore": "SIN", "Asia/Hong_Kong": "HKG",
+    "Asia/Tokyo": "NRT HND", "Asia/Seoul": "ICN GMP",
+    "America/New_York": "JFK EWR BOS IAD ATL MIA DTW LGA HPN ISP DCA BWI",
+    "America/Toronto": "YYZ YUL", "America/Chicago": "ORD MDW DFW IAH", "America/Denver": "DEN",
+    "America/Los_Angeles": "LAX SFO SEA", "Europe/Zagreb": "SPU DBV ZAD",
+    "Europe/Podgorica": "TGD TIV", "Europe/Tirane": "TIA", "Europe/Sofia": "BOJ VAR",
+    "Asia/Tbilisi": "TBS BUS", "Europe/Moscow": "VKO SVO",
+}
+TIMEZONES = {code: tz for tz, codes in _TZ_GROUPS.items() for code in codes.split()}
+
+
+def utc_offset_hours(airport: str, when: datetime) -> float | None:
+    """Hours ahead of UTC at `airport` around `when` (summer time included)."""
+    tz = TIMEZONES.get(airport)
+    if tz:
+        try:
+            from zoneinfo import ZoneInfo
+            off = when.replace(tzinfo=ZoneInfo(tz)).utcoffset()
+            if off is not None:
+                return off.total_seconds() / 3600
+        except Exception:
+            pass
+    if airport in AIRPORTS:
+        return AIRPORTS[airport][3]
+    return None
+
 
 # City codes that search every airport in that city at once.
 # The first airport is used for distances.

@@ -422,3 +422,51 @@ class TransferBonusTests(unittest.TestCase):
         first = lambda r: r["trips_by_type"]["all"][0]["tickets"][0]["program"]
         self.assertEqual(first(plain), "united")       # 36k × 1.5¢ beats 40k × 1.5¢
         self.assertEqual(first(boosted), "flyingblue")  # 40k × 1.25¢ = $500 beats 36k × 1.5¢ = $540
+
+
+class ReviewFixTests(unittest.TestCase):
+    def trip(self, tid, src, o, d, dep, arr, dur, flights="UA91", stops=0):
+        return {"Source": src, "Route": {"OriginAirport": o, "DestinationAirport": d}, "AvailabilityTrips": [
+            {"ID": tid, "Cabin": "economy", "MileageCost": 20000, "TotalTaxes": 5000, "TaxesCurrency": "USD",
+             "TotalDuration": dur, "Stops": stops, "FlightNumbers": flights, "DepartsAt": dep, "ArrivesAt": arr}]}
+
+    def test_same_timezone_route_follows_the_rest_of_the_response(self):
+        from providers.seatsaero import to_offers
+        # TLV->EWR reveals the response is in UTC (12h15m flight, 22:30Z -> 10:45Z).
+        # TLV->LCA (same time zone) can't tell on its own; it must still be converted.
+        data = [self.trip("a", "united", "TLV", "EWR", "2027-02-28T22:30:00Z", "2027-03-01T10:45:00Z", 735),
+                self.trip("b", "united", "TLV", "LCA", "2027-03-01T06:00:00Z", "2027-03-01T07:00:00Z", 60, "A3901")]
+        offers = {o.destination: o for o in to_offers(data, "economy", {DAY})}
+        self.assertEqual(offers["LCA"].depart, datetime(2027, 3, 1, 8, 0))   # 06:00Z = 08:00 in Tel Aviv
+
+    def test_trips_without_ids_are_all_kept(self):
+        from providers.seatsaero import to_offers
+        data = [self.trip(None, "united", "TLV", "EWR", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735),
+                self.trip(None, "delta", "TLV", "JFK", "2027-03-01T01:00:00Z", "2027-03-01T06:10:00Z", 730, "DL235")]
+        self.assertEqual(len(to_offers(data, "economy", {DAY})), 2)
+
+    def test_summer_time(self):
+        from engine.airports import utc_offset_hours
+        self.assertEqual(utc_offset_hours("LHR", datetime(2027, 7, 1, 12)), 1)
+        self.assertEqual(utc_offset_hours("LHR", datetime(2027, 1, 1, 12)), 0)
+        self.assertEqual(utc_offset_hours("JFK", datetime(2027, 7, 1, 12)), -4)
+
+    def test_connecting_points_ticket_matches_its_cash_fare(self):
+        from engine.search import _flight_key
+        award = Offer(segments=(Segment("UA 91, UA 123", "TLV", "SFO", datetime(2027, 3, 1, 0, 30),
+                                        datetime(2027, 3, 1, 12, 0), "UA"),), cabin="economy", cash_usd=60,
+                      program="united", miles=40000, stops_override=1)
+        cash = Offer(segments=(Segment("UA 91", "TLV", "EWR", datetime(2027, 3, 1, 0, 30), datetime(2027, 3, 1, 5, 45), "UA"),
+                               Segment("UA 123", "EWR", "SFO", datetime(2027, 3, 1, 8, 0), datetime(2027, 3, 1, 12, 0), "UA")),
+                     cabin="economy", cash_usd=1100)
+        self.assertEqual(_flight_key(award), _flight_key(cash))
+
+    def test_free_google_route_is_skipped_on_render(self):
+        import importlib
+        from unittest import mock
+        import providers.cash as cash
+        with mock.patch.dict("os.environ", {"RENDER": "true"}):
+            importlib.reload(cash)
+            self.assertTrue(cash.ON_CLOUD)
+            self.assertIsNone(cash.CashProvider().free)
+        importlib.reload(cash)

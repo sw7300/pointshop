@@ -26,20 +26,24 @@ SKIP_FREE_ROUTE_MINUTES = 60
 # the SERPAPI_MAX_PER_SEARCH setting.
 PAID_LOOKUPS_PER_SEARCH = int(os.environ.get("SERPAPI_MAX_PER_SEARCH", "40"))
 
+# Render's servers are always refused by Google, so don't try the free route there.
+ON_CLOUD = os.environ.get("RENDER", "").lower() == "true" or os.environ.get("POINTHOP_SKIP_FREE_ROUTE") == "1"
+MAX_CACHED = 3000
+
 _cache: dict[tuple, tuple[float, list[Offer]]] = {}
 _lock = threading.Lock()
 _free_route_blocked_until = 0.0
 
 
 def configured() -> bool:
-    return googleflights.available() or bool(serpapi.key())
+    return (googleflights.available() and not ON_CLOUD) or bool(serpapi.key())
 
 
 class CashProvider:
     name = "Google Flights"
 
     def __init__(self):
-        self.free = googleflights.GoogleFlightsProvider() if googleflights.available() else None
+        self.free = googleflights.GoogleFlightsProvider() if googleflights.available() and not ON_CLOUD else None
         self.paid = serpapi.SerpApiProvider() if serpapi.key() else None
         self.notes: list[str] = []
         self.paid_calls = 0
@@ -84,6 +88,9 @@ class CashProvider:
 
         with _lock:
             _cache[k] = (time.time(), offers)
+            if len(_cache) > MAX_CACHED:  # drop the oldest saved results
+                for old in sorted(_cache, key=lambda x: _cache[x][0])[: len(_cache) - MAX_CACHED]:
+                    del _cache[old]
         return offers
 
     def _note_limit(self) -> None:
