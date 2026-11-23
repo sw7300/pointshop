@@ -49,6 +49,12 @@
   .prow.off .pname { color: var(--muted); text-decoration: line-through; }
   .prow.extra { display: none; }
   .plist.all .prow.extra { display: grid; }
+  .card-row { display: flex; gap: 12px; align-items: end; margin-right: 22px; }
+  .card-row .pname { font-size: 13px; font-weight: 600; padding-bottom: 9px; min-width: 150px; }
+  .brow { display: flex; gap: 10px; align-items: center; font-size: 13px; padding: 4px 0; }
+  .brow .bdel { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; }
+  .brow.off span { color: var(--muted); text-decoration: line-through; }
+  .bonus { color: var(--accent); font-weight: 600; }
   .linkbtn { background: none; border: 0; padding: 6px 0 0; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 
   .days { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 4px; }
@@ -157,15 +163,28 @@
 
     <div class="sec">
       <h3>Card points</h3>
-      <p class="hint">Optional. With balances filled in, trips you can't pay for are flagged and each trip says which points to transfer.</p>
+      <p class="hint">¢ value = what one card point is worth to you. Airline miles you'd get by transferring are valued from it (a transfer bonus makes them cheaper). Balances are optional: with them, trips you can't pay for are flagged and each trip says which points to transfer.</p>
       <div class="inline" id="cards"></div>
     </div>
 
     <div class="sec">
       <h3>Airline programs</h3>
-      <p class="hint">Value = what one point is worth to you, in cents. It's how points tickets are compared with cash. Untick <b>Show</b> to leave a program out of results.</p>
+      <p class="hint">Leave ¢ value blank to use the shown estimate: for programs your cards transfer to, it's what the card points cost you (after any bonus). Type a number to set your own. Untick <b>Show</b> to leave a program out of results.</p>
       <div class="plist" id="programs"></div>
       <button type="button" class="linkbtn" id="moreprog"></button>
+    </div>
+
+    <div class="sec">
+      <h3>Transfer bonuses</h3>
+      <p class="hint">Limited-time bonuses make those miles cheaper, so trips using them rank higher. Bonuses stop counting after their end date. Untick one to ignore it, or add one you've seen.</p>
+      <div id="bonuses"></div>
+      <div class="inline" style="margin-top:8px">
+        <label>From <select id="nb-card"></select></label>
+        <label>To <select id="nb-prog"></select></label>
+        <label class="sm">Bonus % <input id="nb-pct" type="number" min="1" max="200" placeholder="30"></label>
+        <label>Ends <input id="nb-ends" type="date"></label>
+        <button type="button" class="tab" id="nb-add" style="padding:8px 14px">Add bonus</button>
+      </div>
     </div>
 
     <div class="sec">
@@ -241,8 +260,12 @@ async function init() {
   $("#cards").innerHTML = Object.entries(META.transfers).map(([k, c]) => {
     const odd = Object.entries(c.partners).filter(([, r]) => r !== 1).map(([p, r]) => `${META.programs[p]?.short ?? p} ${Math.round(r * 1000)}`);
     const note = odd.length ? `1,000 → ${odd.join(", ")}; others 1:1` : "all partners 1:1";
-    return `<label class="sm" title="${esc(note)}">${esc(c.name)} <input data-bal="${k}" type="number" min="0" step="1000" placeholder="—"></label>`;
+    return `<div class="card-row" title="${esc(note)}"><span class="pname">${esc(c.name)}</span>
+      <label class="sm">¢ value <input data-cpp="${k}" type="number" step="0.05" min="0" placeholder="${c.default_cpp}"></label>
+      <label class="sm">Balance <input data-bal="${k}" type="number" min="0" step="1000" placeholder="—"></label></div>`;
   }).join("");
+  document.querySelectorAll("[data-cpp]").forEach(el => el.addEventListener("input", updatePlaceholders));
+  buildBonuses();
   document.querySelectorAll("[data-show]").forEach(el => el.addEventListener("change", () => {
     el.closest(".prow").classList.toggle("off", !el.checked); summarize(); }));
   document.querySelectorAll("[data-bal]").forEach(el => el.addEventListener("input", summarize));
@@ -259,7 +282,66 @@ async function init() {
     el.closest(".prow").classList.toggle("off", !el.checked);
   }
   FILTER = { ...FILTER_DEFAULT, ...(load("pointhop-filter") || {}) };
+  updatePlaceholders();
   summarize();
+}
+
+const BKEY = "pointhop-bonuses";
+function bonusState() { return { off: [], custom: [], ...(load(BKEY) || {}) }; }
+function allBonuses() {
+  const st = bonusState(), today = new Date().toISOString().slice(0, 10);
+  return [...META.default_bonuses, ...st.custom].map(b => ({ ...b, on: !st.off.includes(b.id), expired: b.ends && b.ends < today }));
+}
+function activeBonuses() { return allBonuses().filter(b => b.on && !b.expired); }
+
+function buildBonuses() {
+  const cardName = k => META.transfers[k]?.short ?? k;
+  const list = allBonuses().filter(b => !b.expired);
+  $("#bonuses").innerHTML = list.length ? list.map(b => `<div class="brow ${b.on ? "" : "off"}">
+      <input type="checkbox" data-bonus="${esc(b.id)}" ${b.on ? "checked" : ""}>
+      <span><b>${esc(cardName(b.card))} → ${esc(META.programs[b.program]?.short ?? b.program)}</b> +${b.bonus}%${b.ends ? " · until " + fmtDay(b.ends + "T00:00") : ""}</span>
+      ${String(b.id).startsWith("my-") ? `<button type="button" class="bdel" data-bdel="${esc(b.id)}">Remove</button>` : ""}</div>`).join("")
+    : `<p class="hint">No bonuses running right now.</p>`;
+  document.querySelectorAll("[data-bonus]").forEach(el => el.onchange = () => {
+    const st = bonusState();
+    st.off = el.checked ? st.off.filter(i => i !== el.dataset.bonus) : [...new Set([...st.off, el.dataset.bonus])];
+    store(BKEY, st); buildBonuses(); updatePlaceholders();
+  });
+  document.querySelectorAll("[data-bdel]").forEach(el => el.onclick = () => {
+    const st = bonusState(); st.custom = st.custom.filter(b => b.id !== el.dataset.bdel);
+    store(BKEY, st); buildBonuses(); updatePlaceholders();
+  });
+  const cardSel = $("#nb-card"), progSel = $("#nb-prog");
+  if (!cardSel.options.length) {
+    cardSel.innerHTML = Object.keys(META.transfers).map(k => `<option value="${k}">${esc(cardName(k))}</option>`).join("");
+    const fillProgs = () => { progSel.innerHTML = Object.keys(META.transfers[cardSel.value].partners)
+      .map(p => `<option value="${p}">${esc(META.programs[p]?.short ?? p)}</option>`).join(""); };
+    cardSel.onchange = fillProgs; fillProgs();
+    $("#nb-add").onclick = () => {
+      const pct = +$("#nb-pct").value;
+      if (!(pct > 0)) { $("#nb-pct").focus(); return; }
+      const st = bonusState();
+      st.custom.push({ id: "my-" + Date.now(), card: cardSel.value, program: progSel.value, bonus: pct, ends: $("#nb-ends").value || null });
+      store(BKEY, st); $("#nb-pct").value = ""; $("#nb-ends").value = ""; buildBonuses(); updatePlaceholders();
+    };
+  }
+}
+
+function estimatedCpp(program) {
+  const cardVal = k => +(document.querySelector(`[data-cpp="${k}"]`)?.value || META.transfers[k].default_cpp);
+  let best = null;
+  for (const [k, c] of Object.entries(META.transfers)) {
+    const base = c.partners[program];
+    if (!base) continue;
+    const bonus = Math.max(0, ...activeBonuses().filter(b => b.card === k && b.program === program).map(b => +b.bonus));
+    const rate = cardVal(k) / (base * (1 + bonus / 100));
+    if (best == null || rate < best) best = rate;
+  }
+  return best ?? META.programs[program]?.default_cpp ?? 1.2;
+}
+
+function updatePlaceholders() {
+  document.querySelectorAll(".prow [data-cpp]").forEach(el => { el.placeholder = (+estimatedCpp(el.dataset.cpp).toFixed(2)).toString(); });
 }
 
 function summarize() {
@@ -278,6 +360,7 @@ function readForm() {
   f.cpp = {}; f.balances = {};
   for (const el of document.querySelectorAll("[data-cpp]")) if (el.value) f.cpp[el.dataset.cpp] = el.value;
   for (const el of document.querySelectorAll("[data-bal]")) if (el.value) f.balances[el.dataset.bal] = el.value;
+  f.bonuses = activeBonuses().map(({ card, program, bonus, ends }) => ({ card, program, bonus, ends }));
   f.hide_programs = [...document.querySelectorAll("[data-show]")].filter(el => !el.checked).map(el => el.dataset.show);
   return f;
 }
@@ -466,7 +549,7 @@ function refreshBar(trips) {
 
 function yourCpp(program) {
   const el = document.querySelector(`[data-cpp="${program}"]`);
-  return +(el?.value || META.programs[program]?.default_cpp || 1.2);
+  return el?.value ? +el.value : estimatedCpp(program);
 }
 
 function ticketValue(o) {
@@ -498,7 +581,7 @@ function tripHtml(t) {
   let body = "";
   t.tickets.forEach((o, i) => {
     const pay = o.program
-      ? `${num(o.miles)} ${esc(META.programs[o.program]?.short ?? o.program)}<span>+ ${money(o.cash_usd)} taxes${o.seats_left ? " · " + o.seats_left + " left" : ""}${o.source.startsWith("Sample") ? ` · <b style="color:var(--cash)">sample price</b>` : ""}${o.updated_at ? " · " + ago(o.updated_at) : ""}${ticketValue(o)}</span>`
+      ? `${num(o.miles)} ${esc(META.programs[o.program]?.short ?? o.program)}<span>+ ${money(o.cash_usd)} taxes${o.seats_left ? " · " + o.seats_left + " left" : ""}${o.source.startsWith("Sample") ? ` · <b style="color:var(--cash)">sample price</b>` : ""}${o.updated_at ? " · " + ago(o.updated_at) : ""}${o.bonus ? ` · <span class="bonus">+${o.bonus.pct}% ${esc(META.transfers[o.bonus.card]?.short ?? o.bonus.card)} transfer bonus</span>` : ""}${ticketValue(o)}</span>`
       : `${money(o.cash_usd)} cash<span>${esc(o.source)}</span>`;
     const segs = o.segments.map(s => `<div class="seg"><code>${esc(s.flight_no)}</code>${esc(s.origin)} ${fmtTime(s.depart)} → ${esc(s.destination)} ${fmtTime(s.arrive)} <span style="color:var(--muted)">· ${fmtDay(s.depart)}</span></div>`).join("");
     const hidden = o.stops - (o.segments.length - 1);
@@ -517,7 +600,7 @@ function tripHtml(t) {
   } else if (t.funding_plan.length) {
     fund = `<div class="fund">How to pay: ` + t.funding_plan.map(s => s.use === s.into
       ? `use ${num(s.points)} ${esc(progName(s.into))}`
-      : `transfer ${num(s.points)} ${esc(curName(s.use))} → ${esc(progName(s.into))}`).join("; ") + `</div>`;
+      : `transfer ${num(s.points)} ${esc(curName(s.use))} → ${esc(progName(s.into))}${s.bonus ? ` <span class="bonus">(+${s.bonus}% bonus: you get ${num(s.receives)})</span>` : ""}`).join("; ") + `</div>`;
   }
 
   return `<div class="trip">

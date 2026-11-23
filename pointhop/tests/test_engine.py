@@ -389,3 +389,36 @@ class CashLimitSettingTests(unittest.TestCase):
             app.app.test_client().post("/api/search", json={"origin": "TLV", "destination": "ATH", "date": "2030-01-10",
                                                             "max_tickets": 1, "max_cash_lookups": "15"})
         self.assertEqual(seen["limit"], 15)
+
+
+class TransferBonusTests(unittest.TestCase):
+    B = [{"card": "capitalone", "program": "flyingblue", "bonus": 20, "ends": "2099-01-01"},
+         {"card": "chase", "program": "united", "bonus": 50, "ends": "2000-01-01"}]   # expired
+
+    def test_active_bonuses_drop_expired(self):
+        from engine.programs import active_bonuses
+        self.assertEqual(active_bonuses(self.B), {("capitalone", "flyingblue"): 20})
+
+    def test_bonus_makes_miles_cheaper(self):
+        from engine.programs import active_bonuses, mile_rate
+        rate, via = mile_rate("flyingblue", {}, active_bonuses(self.B))
+        self.assertAlmostEqual(rate, 1.5 / 1.2)                  # card value 1.5¢, 1,000 -> 1,200
+        self.assertEqual(via, {"card": "capitalone", "bonus": 20})
+        self.assertAlmostEqual(mile_rate("flyingblue", {}, {})[0], 1.5)
+        self.assertEqual(mile_rate("flyingblue", {"flyingblue": 1.1}, active_bonuses(self.B))[0], 1.1)  # your value wins
+        self.assertEqual(mile_rate("delta", {}, {})[0], 1.1)    # no card reaches Delta: program default
+
+    def test_funding_uses_the_bonus_card_first(self):
+        from engine.programs import active_bonuses
+        ok, plan, _ = plan_funding({"flyingblue": 24000}, {"chase": 50000, "capitalone": 50000}, active_bonuses(self.B))
+        self.assertTrue(ok)
+        self.assertEqual(plan, [{"use": "capitalone", "points": 20000, "into": "flyingblue", "receives": 24000, "bonus": 20}])
+
+    def test_bonus_changes_ranking(self):
+        offers = [offer("TLV", "EWR", "2027-03-01T10:00", "2027-03-01T15:00", 50, "flyingblue", 40000, flight="AF 1"),
+                  offer("TLV", "EWR", "2027-03-01T11:00", "2027-03-01T16:00", 50, "united", 36000, flight="UA 1")]
+        plain = search(SearchParams("TLV", "EWR", DAY, max_tickets=1, bonuses=[]), [FakeProvider(offers)])
+        boosted = search(SearchParams("TLV", "EWR", DAY, max_tickets=1, bonuses=self.B), [FakeProvider(offers)])
+        first = lambda r: r["trips_by_type"]["all"][0]["tickets"][0]["program"]
+        self.assertEqual(first(plain), "united")       # 36k × 1.5¢ beats 40k × 1.5¢
+        self.assertEqual(first(boosted), "flyingblue")  # 40k × 1.25¢ = $500 beats 36k × 1.5¢ = $540

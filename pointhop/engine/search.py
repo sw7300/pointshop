@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from .airports import pick_hubs, distance_km, known, AIRPORTS
 from .models import Layover, Offer, Trip
-from .programs import PROGRAMS, plan_funding
+from .programs import PROGRAMS, active_bonuses, mile_rate, plan_funding
 
 
 @dataclass
@@ -25,6 +25,12 @@ class SearchParams:
     max_stops_per_ticket: int = 1        # a ticket with more stops than this is left out
     hide_programs: set[str] = field(default_factory=set)  # award programs to leave out
     flex_days: int = 0                   # also try leaving this many days before/after
+    bonuses: list[dict] | None = None    # transfer bonuses; None = the built-in current ones
+
+    def active_bonuses(self) -> dict:
+        if not hasattr(self, "_bonus_cache"):
+            object.__setattr__(self, "_bonus_cache", active_bonuses(self.bonuses))
+        return self._bonus_cache
 
     def first_days(self) -> list[date]:
         """Days the trip may start on (never before today)."""
@@ -74,11 +80,12 @@ class OfferCache:
         return self._cache.get((o, d, day, cabin), [])
 
 
-def offer_value(o: Offer, cpp: dict[str, float]) -> float:
-    """Cost of one ticket in dollars, counting points at your valuation."""
+def offer_value(o: Offer, cpp: dict[str, float], bonuses: dict | None = None) -> float:
+    """Cost of one ticket in dollars, counting points at what they cost you
+    (your value, or the card points needed including any transfer bonus)."""
     if not o.is_award:
         return o.cash_usd
-    rate = cpp.get(o.program, PROGRAMS.get(o.program, {}).get("default_cpp", 1.2))
+    rate, _ = mile_rate(o.program, cpp, bonuses)
     return o.cash_usd + o.miles * rate / 100
 
 
@@ -125,10 +132,10 @@ def _price(trip_offers: list[Offer], layovers: list[Layover], p: SearchParams) -
     payment = "points" if kinds == {True} else "cash" if kinds == {False} else "mixed"
     trip = Trip(
         tickets=trip_offers, layovers=layovers, cash_usd=cash, miles_by_program=miles,
-        effective_usd=sum(offer_value(o, p.cpp) for o in trip_offers), payment_type=payment,
+        effective_usd=sum(offer_value(o, p.cpp, p.active_bonuses()) for o in trip_offers), payment_type=payment,
     )
     if p.balances and miles:
-        trip.affordable, trip.funding_plan, trip.shortfall = plan_funding(miles, p.balances)
+        trip.affordable, trip.funding_plan, trip.shortfall = plan_funding(miles, p.balances, p.active_bonuses())
     elif p.balances:
         trip.affordable = True
     return trip
@@ -167,6 +174,9 @@ def _with_points_value(d: dict, trip: Trip, idx: dict, p: SearchParams) -> dict:
     for o, td in zip(trip.tickets, d["tickets"]):
         if not o.is_award:
             continue
+        _, via = mile_rate(o.program, p.cpp, p.active_bonuses())
+        if via and via["bonus"]:
+            td["bonus"] = {"card": via["card"], "pct": via["bonus"]}
         cash = idx["flight"].get(_flight_key(o))
         same = cash is not None
         if cash is None and o.stops == 0:
@@ -180,7 +190,7 @@ def _with_points_value(d: dict, trip: Trip, idx: dict, p: SearchParams) -> dict:
         worth_total += cash
         taxes_total += o.cash_usd
         miles_total += o.miles
-        rate = p.cpp.get(o.program, PROGRAMS.get(o.program, {}).get("default_cpp", 1.2))
+        rate, _ = mile_rate(o.program, p.cpp, p.active_bonuses())
         value_at_your_rate += o.miles * rate / 100
     if miles_total:
         cpp = (worth_total - taxes_total) / miles_total * 100
@@ -233,7 +243,7 @@ def search(p: SearchParams, providers) -> dict:
         # Keep the cheapest few per leg (per day when dates are flexible) so the
         # combinations stay manageable.
         out = [x for x in out if x.stops <= p.max_stops_per_ticket and x.program not in p.hide_programs]
-        out.sort(key=lambda x: offer_value(x, p.cpp))
+        out.sort(key=lambda x: offer_value(x, p.cpp, p.active_bonuses()))
         keep, per_day = [], {}
         cap = 40 if p.flex_days == 0 else 12
         for x in out:

@@ -11,7 +11,7 @@ from datetime import date
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from engine.airports import AIRPORTS, DEFAULT_HUBS, METROS
-from engine.programs import HIDDEN_BY_DEFAULT, PROGRAMS, TRANSFERS
+from engine.programs import DEFAULT_BONUSES, HIDDEN_BY_DEFAULT, PROGRAMS, TRANSFERS
 from engine.search import SearchParams, search
 from providers.cash import CashProvider, configured as cash_configured
 from providers.googleflights import GoogleFlightsProvider
@@ -76,6 +76,7 @@ def meta():
         "programs": PROGRAMS,
         "transfers": TRANSFERS,
         "hidden_by_default": HIDDEN_BY_DEFAULT,
+        "default_bonuses": DEFAULT_BONUSES,
         "cash_via_serpapi": bool(serpapi_key()),
         "airports": {**{k: v[0] for k, v in sorted(METROS.items())},
                      **{k: v[0] for k, v in sorted(AIRPORTS.items()) if k not in METROS}},
@@ -100,6 +101,7 @@ def api_search():
             max_layover_hours=int(b.get("max_layover_hours", 24)),
             max_stops_per_ticket=max(0, min(3, int(b.get("max_stops_per_ticket", 1)))),
             flex_days=int(b.get("flex_days", 0)) if int(b.get("flex_days", 0)) in (0, 1, 3, 7) else 0,
+            bonuses=[x for x in b["bonuses"] if isinstance(x, dict)] if isinstance(b.get("bonuses"), list) else None,
             hide_programs=set(b["hide_programs"]) if isinstance(b.get("hide_programs"), list) else set(HIDDEN_BY_DEFAULT),
             hubs=[h.strip().upper() for h in b.get("hubs", []) if h.strip()] or None,
             cpp={k: float(v) for k, v in (b.get("cpp") or {}).items() if v not in ("", None)},
