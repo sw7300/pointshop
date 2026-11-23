@@ -13,6 +13,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 from engine.airports import AIRPORTS, DEFAULT_HUBS
 from engine.programs import PROGRAMS, TRANSFERS
 from engine.search import SearchParams, search
+from providers.googleflights import GoogleFlightsProvider, available as google_available
 from providers.sample import SampleProvider
 
 app = Flask(__name__, static_folder="static")
@@ -32,12 +33,21 @@ def require_password():
     return Response("Password required", 401, {"WWW-Authenticate": 'Basic realm="Pointhop"'})
 
 # Which data sources to use. Real airline searchers get added here as they're built.
-# POINTHOP_PROVIDERS=sample (default)
-AVAILABLE = {"sample": SampleProvider}
+#   google        real cash fares from Google Flights (needs the "flights" package)
+#   sample-awards made-up award prices, clearly labeled, until real airlines are connected
+#   sample        made-up cash and award prices
+# Default: google + sample-awards when Google Flights is available, otherwise sample.
+AVAILABLE = {
+    "sample": lambda: SampleProvider(include_cash=True),
+    "sample-awards": lambda: SampleProvider(include_cash=False),
+    "google": GoogleFlightsProvider,
+}
 
 
 def active_providers():
-    names = os.environ.get("POINTHOP_PROVIDERS", "sample").split(",")
+    default = "google,sample-awards" if google_available() else "sample"
+    names = os.environ.get("POINTHOP_PROVIDERS", default).split(",")
+    # New instances per search, so pacing and "blocked" state reset each time.
     return [AVAILABLE[n.strip()]() for n in names if n.strip() in AVAILABLE]
 
 

@@ -88,3 +88,21 @@ class FundingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GoogleFlightsParsingTests(unittest.TestCase):
+    def test_to_offers_reads_fli_results(self):
+        from types import SimpleNamespace as NS
+        from enum import Enum
+        from providers.googleflights import to_offers
+
+        Airline = Enum("Airline", {"6H": "Israir"})
+        Airport = Enum("Airport", {"TLV": "Ben Gurion", "ATH": "Athens"})
+        leg = NS(airline=Airline["6H"], flight_number="101", departure_airport=Airport.TLV,
+                 arrival_airport=Airport.ATH, departure_datetime=datetime(2027, 3, 1, 8, 0),
+                 arrival_datetime=datetime(2027, 3, 1, 10, 15))
+        offers = to_offers([NS(price=89, legs=[leg]), NS(price=None, legs=[leg])], "TLV", "ATH", DAY, "economy", "Google Flights")
+        self.assertEqual(len(offers), 1)
+        o = offers[0]
+        self.assertEqual(o.segments[0].flight_no, "6H 101")
+        self.assertEqual((o.origin, o.destination, o.cash_usd, o.is_award), ("TLV", "ATH", 89.0, False))

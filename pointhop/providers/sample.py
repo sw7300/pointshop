@@ -61,6 +61,12 @@ def _cash_link(o: str, d: str, day: date) -> str:
 class SampleProvider:
     name = "Sample data"
 
+    def __init__(self, include_cash: bool = True):
+        # When real cash fares are connected, only fake award prices are added.
+        self.include_cash = include_cash
+        if not include_cash:
+            self.name = "Sample award prices"
+
     def search(self, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
         if origin not in AIRPORTS or destination not in AIRPORTS or origin == destination:
             return []
@@ -88,8 +94,9 @@ class SampleProvider:
                 # Cash fare
                 per_km = 0.045 if kind == "lowcost" else 0.085
                 fare = (35 + km * per_km) * CABIN_CASH[cabin] * r.uniform(0.65, 1.7)
-                offers.append(Offer(segments=(seg,), cabin=cabin, cash_usd=round(fare, 2),
-                                    source=f"{self.name} (cash)", booking_url=_cash_link(origin, destination, day)))
+                if self.include_cash:
+                    offers.append(Offer(segments=(seg,), cabin=cabin, cash_usd=round(fare, 2),
+                                        source=f"{self.name} (cash)", booking_url=_cash_link(origin, destination, day)))
 
                 # Award prices in each program that can book this flight
                 for prog in programs:

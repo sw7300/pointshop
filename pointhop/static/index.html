@@ -225,7 +225,7 @@ function tripHtml(t) {
   let body = "";
   t.tickets.forEach((o, i) => {
     const pay = o.program
-      ? `${num(o.miles)} ${esc(META.programs[o.program]?.short ?? o.program)}<span>+ ${money(o.cash_usd)} taxes${o.seats_left ? " · " + o.seats_left + " left" : ""}</span>`
+      ? `${num(o.miles)} ${esc(META.programs[o.program]?.short ?? o.program)}<span>+ ${money(o.cash_usd)} taxes${o.seats_left ? " · " + o.seats_left + " left" : ""}${o.source.startsWith("Sample") ? ` · <b style="color:var(--cash)">sample price</b>` : ""}</span>`
       : `${money(o.cash_usd)} cash<span>${esc(o.source)}</span>`;
     const segs = o.segments.map(s => `<div class="seg"><code>${esc(s.flight_no)}</code>${esc(s.origin)} ${fmtTime(s.depart)} → ${esc(s.destination)} ${fmtTime(s.arrive)} <span style="color:var(--muted)">· ${fmtDay(s.depart)}</span></div>`).join("");
     body += `<div class="ticket"><div class="pay">${pay}</div><div>${segs}</div><a href="${esc(o.booking_url)}" target="_blank" rel="noopener">Book ↗</a></div>`;
