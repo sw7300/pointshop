@@ -1,0 +1,90 @@
+import unittest
+from datetime import date, datetime
+
+from engine.models import Offer, Segment
+from engine.programs import plan_funding
+from engine.search import SearchParams, search
+
+
+def offer(o, d, dep, arr, cash, program=None, miles=0, flight="XX 1"):
+    seg = Segment(flight, o, d, datetime.fromisoformat(dep), datetime.fromisoformat(arr), flight[:2])
+    return Offer(segments=(seg,), cabin="economy", cash_usd=cash, program=program, miles=miles, source="test")
+
+
+class FakeProvider:
+    name = "fake"
+
+    def __init__(self, offers):
+        self.offers = offers
+
+    def search(self, o, d, day, cabin):
+        return [x for x in self.offers if x.origin == o and x.destination == d and x.depart.date() == day]
+
+
+DAY = date(2027, 3, 1)
+
+
+class EngineTests(unittest.TestCase):
+    def run_search(self, offers, **kw):
+        p = SearchParams("TLV", "EWR", DAY, hubs=["ATH"], **kw)
+        return search(p, [FakeProvider(offers)])
+
+    def test_mixed_trip_beats_cash_and_points(self):
+        offers = [
+            offer("TLV", "EWR", "2027-03-01T10:00", "2027-03-01T15:00", 900),                       # cash direct
+            offer("TLV", "ATH", "2027-03-01T08:00", "2027-03-01T10:00", 60),                        # cheap cash hop
+            offer("TLV", "ATH", "2027-03-01T08:00", "2027-03-01T10:00", 40, "united", 12500),
+            offer("ATH", "EWR", "2027-03-01T15:00", "2027-03-01T19:00", 50, "united", 30000, "UA 1"),
+        ]
+        r = self.run_search(offers, cpp={"united": 1.2})
+        best = r["trips_by_type"]["all"][0]
+        self.assertEqual(best["payment_type"], "mixed")              # $60 cash + 30k miles + $50
+        self.assertAlmostEqual(best["effective_usd"], 60 + 50 + 360)
+        self.assertEqual(r["best_by_type"]["points"], 40 + 150 + 50 + 360)
+        self.assertEqual(r["best_by_type"]["cash"], 900)
+
+    def test_connection_too_short_is_rejected(self):
+        offers = [
+            offer("TLV", "ATH", "2027-03-01T08:00", "2027-03-01T10:00", 60),
+            offer("ATH", "EWR", "2027-03-01T11:30", "2027-03-01T16:00", 300),   # only 90 min later
+        ]
+        r = self.run_search(offers)
+        self.assertEqual(r["total_found"], 0)
+
+    def test_overnight_connection_next_day(self):
+        offers = [
+            offer("TLV", "ATH", "2027-03-01T20:00", "2027-03-01T22:00", 60),
+            offer("ATH", "EWR", "2027-03-02T09:00", "2027-03-02T13:00", 300),
+        ]
+        r = self.run_search(offers)
+        trip = r["trips_by_type"]["cash"][0]
+        self.assertTrue(trip["layovers"][0]["overnight"])
+        self.assertEqual(trip["layovers"][0]["minutes"], 11 * 60)
+
+    def test_first_flight_must_leave_on_search_date(self):
+        offers = [offer("TLV", "EWR", "2027-03-02T10:00", "2027-03-02T15:00", 500)]
+        self.assertEqual(self.run_search(offers)["total_found"], 0)
+
+
+class FundingTests(unittest.TestCase):
+    def test_uses_program_balance_then_transfers(self):
+        ok, plan, short = plan_funding({"united": 40000}, {"united": 15000, "chase": 50000})
+        self.assertTrue(ok)
+        self.assertEqual(plan[0], {"use": "united", "points": 15000, "into": "united"})
+        self.assertEqual(plan[1]["use"], "chase")
+        self.assertEqual(plan[1]["points"], 25000)
+
+    def test_saves_chase_for_united(self):
+        # Flying Blue can come from Capital One; United only from Chase.
+        ok, plan, _ = plan_funding({"flyingblue": 20000, "united": 30000}, {"chase": 30000, "capitalone": 20000})
+        self.assertTrue(ok)
+        self.assertIn({"use": "capitalone", "points": 20000, "into": "flyingblue", "receives": 20000}, plan)
+
+    def test_delta_cannot_come_from_chase(self):
+        ok, _, short = plan_funding({"delta": 20000}, {"chase": 100000})
+        self.assertFalse(ok)
+        self.assertEqual(short, {"delta": 20000})
+
+
+if __name__ == "__main__":
+    unittest.main()

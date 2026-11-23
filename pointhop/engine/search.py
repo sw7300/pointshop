@@ -1,0 +1,202 @@
+"""The trip engine: joins separately ticketed flights into self-transfer trips,
+paying each ticket with cash or points, and ranks the result by real cost."""
+from __future__ import annotations
+
+import itertools
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from .airports import pick_hubs, distance_km, AIRPORTS
+from .models import Layover, Offer, Trip
+from .programs import PROGRAMS, plan_funding
+
+
+@dataclass
+class SearchParams:
+    origin: str
+    destination: str
+    depart_date: date
+    cabin: str = "economy"
+    max_tickets: int = 2                 # 1 = direct tickets only, 2 = one self-transfer, 3 = two
+    min_connection_min: int = 180        # separate tickets need time to re-check bags
+    max_layover_hours: int = 24
+    hubs: list[str] | None = None        # None = choose automatically
+    max_hubs: int = 8
+    cpp: dict[str, float] = field(default_factory=dict)       # cents per point, by program
+    balances: dict[str, int] = field(default_factory=dict)    # programs and card currencies
+    limit: int = 40                      # results returned per payment type
+
+
+class OfferCache:
+    """Asks every provider once per (origin, destination, date, cabin)."""
+
+    def __init__(self, providers):
+        self.providers = providers
+        self._cache: dict[tuple, list[Offer]] = {}
+        self.errors: list[str] = []
+        self.requests = 0
+
+    def fetch_many(self, keys: set[tuple]) -> None:
+        todo = [k for k in keys if k not in self._cache]
+        jobs = [(k, p) for k in todo for p in self.providers]
+        results: dict[tuple, list[Offer]] = {k: [] for k in todo}
+
+        def run(job):
+            (o, d, day, cabin), provider = job
+            try:
+                return job[0], provider.search(o, d, day, cabin)
+            except Exception as e:  # one broken airline shouldn't sink the search
+                self.errors.append(f"{provider.name} {o}-{d} {day}: {e}")
+                return job[0], []
+
+        # Real airline providers set their own pace; keep this pool small.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for key, offers in pool.map(run, jobs):
+                results[key].extend(offers)
+        self.requests += len(jobs)
+        self._cache.update(results)
+
+    def get(self, o, d, day, cabin) -> list[Offer]:
+        return self._cache.get((o, d, day, cabin), [])
+
+
+def offer_value(o: Offer, cpp: dict[str, float]) -> float:
+    """Cost of one ticket in dollars, counting points at your valuation."""
+    if not o.is_award:
+        return o.cash_usd
+    rate = cpp.get(o.program, PROGRAMS.get(o.program, {}).get("default_cpp", 1.2))
+    return o.cash_usd + o.miles * rate / 100
+
+
+def _layover(a: Offer, b: Offer, p: SearchParams) -> Layover | None:
+    minutes = int((b.depart - a.arrive).total_seconds() // 60)
+    if minutes < p.min_connection_min or minutes > p.max_layover_hours * 60:
+        return None
+    overnight = b.depart.date() != a.arrive.date()
+    warnings = ["Separate tickets: collect bags, check in again, and go through security."]
+    if minutes < 240:
+        warnings.append("Short for a self-transfer; a delay on the first flight could make you miss the second.")
+    if overnight:
+        warnings.append("Overnight connection; you may need a hotel and an entry visa for this country.")
+    return Layover(airport=a.destination, minutes=minutes, overnight=overnight, warnings=warnings)
+
+
+def _paths(p: SearchParams) -> list[list[str]]:
+    paths = [[p.origin, p.destination]]
+    hubs = p.hubs if p.hubs else pick_hubs(p.origin, p.destination, p.max_hubs)
+    if p.max_tickets >= 2:
+        paths += [[p.origin, h, p.destination] for h in hubs]
+    if p.max_tickets >= 3 and p.origin in AIRPORTS and p.destination in AIRPORTS:
+        known = [h for h in hubs if h in AIRPORTS]
+        direct = distance_km(p.origin, p.destination) or 1
+        for h1, h2 in itertools.permutations(known, 2):
+            # Keep only paths that keep moving toward the destination.
+            if distance_km(p.origin, h1) >= distance_km(p.origin, h2):
+                continue
+            total = distance_km(p.origin, h1) + distance_km(h1, h2) + distance_km(h2, p.destination)
+            if total / direct <= 1.4:
+                paths.append([p.origin, h1, h2, p.destination])
+    return paths
+
+
+def _price(trip_offers: list[Offer], layovers: list[Layover], p: SearchParams) -> Trip:
+    cash = sum(o.cash_usd for o in trip_offers)
+    miles: dict[str, int] = {}
+    for o in trip_offers:
+        if o.is_award:
+            miles[o.program] = miles.get(o.program, 0) + o.miles
+    kinds = {o.is_award for o in trip_offers}
+    payment = "points" if kinds == {True} else "cash" if kinds == {False} else "mixed"
+    trip = Trip(
+        tickets=trip_offers, layovers=layovers, cash_usd=cash, miles_by_program=miles,
+        effective_usd=sum(offer_value(o, p.cpp) for o in trip_offers), payment_type=payment,
+    )
+    if p.balances and miles:
+        trip.affordable, trip.funding_plan, trip.shortfall = plan_funding(miles, p.balances)
+    elif p.balances:
+        trip.affordable = True
+    return trip
+
+
+def search(p: SearchParams, providers) -> dict:
+    cache = OfferCache(providers)
+    paths = _paths(p)
+    max_days = p.max_tickets  # a trip may roll into later days at each connection
+
+    keys = set()
+    for path in paths:
+        for i, (o, d) in enumerate(zip(path, path[1:])):
+            for extra in range(0, min(i, max_days) + 1):
+                keys.add((o, d, p.depart_date + timedelta(days=extra), p.cabin))
+    cache.fetch_many(keys)
+
+    def leg_offers(o, d, leg_index):
+        out = []
+        for extra in range(0, leg_index + 1):
+            out += cache.get(o, d, p.depart_date + timedelta(days=extra), p.cabin)
+        # Keep the cheapest few per leg so the combinations stay manageable.
+        out.sort(key=lambda x: offer_value(x, p.cpp))
+        return out[:40]
+
+    trips: list[Trip] = []
+    for path in paths:
+        legs = [leg_offers(o, d, i) for i, (o, d) in enumerate(zip(path, path[1:]))]
+        if not all(legs):
+            continue
+        # First leg must leave on the requested date.
+        legs[0] = [o for o in legs[0] if o.depart.date() == p.depart_date]
+
+        def extend(chosen: list[Offer], lays: list[Layover], i: int):
+            if i == len(legs):
+                trips.append(_price(list(chosen), list(lays), p))
+                return
+            for nxt in legs[i]:
+                lay = _layover(chosen[-1], nxt, p)
+                if lay:
+                    extend(chosen + [nxt], lays + [lay], i + 1)
+
+        for first in legs[0]:
+            extend([first], [], 1)
+
+    def duration(t: Trip) -> float:
+        """Door-to-door minutes, corrected for time zones where we know them."""
+        mins = (t.tickets[-1].arrive - t.tickets[0].depart).total_seconds() / 60
+        a, b = t.tickets[0].origin, t.tickets[-1].destination
+        if a in AIRPORTS and b in AIRPORTS:
+            mins -= (AIRPORTS[b][3] - AIRPORTS[a][3]) * 60
+        return mins
+
+    # Trips you can pay for first, then by real cost.
+    trips.sort(key=lambda t: (t.affordable is False, t.effective_usd, duration(t)))
+
+    def spread(subset: list[Trip]) -> list[dict]:
+        """A spread of routes instead of 50 near-copies of the cheapest one."""
+        per_route: dict[tuple, int] = {}
+        shown = []
+        for t in subset:
+            route = (tuple(o.destination for o in t.tickets), t.payment_type)
+            if per_route.get(route, 0) >= 3:
+                continue
+            per_route[route] = per_route.get(route, 0) + 1
+            shown.append({**t.to_dict(), "travel_minutes": round(duration(t))})
+            if len(shown) >= p.limit:
+                break
+        return shown
+
+    by_type = {"all": spread(trips)}
+    best = {}
+    for kind in ("points", "cash", "mixed"):
+        subset = [t for t in trips if t.payment_type == kind]
+        by_type[kind] = spread(subset)
+        if subset:
+            best[kind] = round(subset[0].effective_usd, 2)
+
+    return {
+        "trips_by_type": by_type,
+        "total_found": len(trips),
+        "best_by_type": best,
+        "routes_checked": [" → ".join(x) for x in paths],
+        "requests": cache.requests,
+        "errors": cache.errors[:20],
+    }

@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pointhop</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pointhop">
+<meta name="theme-color" content="#f6f5f1">
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1f1e; --muted: #6b706d; --line: #e3e1da;
+    --accent: #0f6e5a; --accent-soft: #e2f1ec; --cash: #8a5a00; --cash-soft: #fbf0d9;
+    --mixed: #5b3fa8; --mixed-soft: #ece7f8; --warn: #a3361f; --warn-soft: #fbe9e4;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 18px 28px 6px; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+  header .tag { color: var(--muted); font-size: 14px; }
+  .src { margin-left: auto; font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--cash-soft); color: var(--cash); }
+  main { max-width: 1060px; margin: 0 auto; padding: 8px 28px 60px; }
+
+  form.search { display: grid; grid-template-columns: 1fr 1fr 150px 130px 190px auto; gap: 10px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 14px; padding: 14px; align-items: end; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  input, select { font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); min-width: 0; }
+  input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  button.go { font: inherit; font-weight: 600; padding: 10px 20px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
+  button.go:disabled { opacity: .6; cursor: wait; }
+
+  details.settings { margin-top: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+  details.settings summary { cursor: pointer; padding: 8px 0; font-weight: 600; font-size: 14px; }
+  .set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; padding: 6px 0 14px; }
+  .set-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
+  .set-card h4 { margin: 0; font-size: 13px; }
+  .set-card .row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; align-items: end; }
+  .set-card input { width: 100%; }
+  .hint { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+
+  .tabs { display: flex; gap: 8px; margin: 22px 0 12px; flex-wrap: wrap; }
+  .tab { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 8px 14px; cursor: pointer; text-align: left; font: inherit; color: var(--ink); }
+  .tab small { display: block; color: var(--muted); font-size: 12px; }
+  .tab.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+
+  .trip { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+  .trip-head { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+  .price { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+  .breakdown { color: var(--muted); font-size: 14px; }
+  .badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; }
+  .b-points { background: var(--accent-soft); color: var(--accent); }
+  .b-cash { background: var(--cash-soft); color: var(--cash); }
+  .b-mixed { background: var(--mixed-soft); color: var(--mixed); }
+  .b-short { background: var(--warn-soft); color: var(--warn); }
+  .route { margin-left: auto; font-family: var(--mono); font-size: 13px; color: var(--muted); }
+  .tickets { margin-top: 10px; display: grid; gap: 6px; }
+  .ticket { display: grid; grid-template-columns: 120px 1fr auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; background: #fafaf7; }
+  .ticket .pay { font-size: 13px; font-weight: 600; }
+  .ticket .pay span { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .seg { font-size: 14px; }
+  .seg code { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-right: 6px; }
+  .ticket a { font-size: 13px; color: var(--accent); text-decoration: none; font-weight: 600; white-space: nowrap; }
+  .lay { font-size: 13px; padding: 2px 10px 2px 132px; color: var(--muted); }
+  .lay b { color: var(--ink); font-weight: 600; }
+  .lay .w { color: var(--warn); }
+  .fund { font-size: 13px; margin-top: 8px; color: var(--muted); }
+  .empty, .error { padding: 30px; text-align: center; color: var(--muted); background: var(--panel); border-radius: 14px; border: 1px dashed var(--line); }
+  .error { color: var(--warn); }
+  @media (max-width: 860px) {
+    form.search { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+    main { padding: 8px 12px 40px; } header { padding: 14px 12px 6px; flex-wrap: wrap; } .src { margin-left: 0; }
+    .ticket { grid-template-columns: 1fr; }
+    .lay { padding-left: 10px; }
+    .route { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pointhop</h1>
+  <span class="tag">Self-transfer trips on points, cash, or both</span>
+  <span class="src" id="src">Loading…</span>
+</header>
+<main>
+  <form class="search" id="form">
+    <label>From <input name="origin" list="airports" placeholder="TLV" required></label>
+    <label>To <input name="destination" list="airports" placeholder="SFO" required></label>
+    <label>Date <input name="date" type="date" required></label>
+    <label>Cabin
+      <select name="cabin">
+        <option value="economy">Economy</option><option value="premium">Premium economy</option>
+        <option value="business">Business</option><option value="first">First</option>
+      </select>
+    </label>
+    <label>Separate tickets
+      <select name="max_tickets">
+        <option value="1">Direct tickets only</option>
+        <option value="2" selected>Up to 1 self-transfer</option>
+        <option value="3">Up to 2 self-transfers</option>
+      </select>
+    </label>
+    <button class="go" id="go">Search</button>
+    <datalist id="airports"></datalist>
+  </form>
+
+  <details class="settings" id="settings">
+    <summary>Your points, values and connection rules</summary>
+    <p class="hint">Point value (cents per point) is how much a point is worth to you; it lets the tool compare a points ticket with a cash one. Balances are optional: add them and trips you can't cover are flagged.</p>
+    <div class="set-grid" id="programs"></div>
+    <div class="set-grid">
+      <div class="set-card">
+        <h4>Connections</h4>
+        <div class="row">
+          <label>Min. hours between tickets <input name="min_connection_hours" type="number" step="0.5" min="1" value="3"></label>
+          <label>Max. layover hours <input name="max_layover_hours" type="number" min="2" max="48" value="24"></label>
+        </div>
+        <label>Connection cities (blank = choose automatically) <input name="hubs" placeholder="e.g. ATH, LHR, EWR"></label>
+      </div>
+    </div>
+  </details>
+
+  <div id="out"></div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => "$" + Math.round(n).toLocaleString();
+const num = n => Math.round(n).toLocaleString();
+let META = null, LAST = null, TAB = "all";
+
+function store(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+function load(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
+
+async function init() {
+  META = await (await fetch("/api/meta")).json();
+  $("#src").textContent = "Data: " + META.providers.join(", ");
+  $("#airports").innerHTML = Object.entries(META.airports).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+
+  const cards = [];
+  for (const [k, p] of Object.entries(META.programs)) {
+    cards.push(`<div class="set-card"><h4>${esc(p.name)}</h4><div class="row">
+      <label>Value (¢/${esc(p.unit.replace(/s$/, ""))}) <input data-cpp="${k}" type="number" step="0.05" min="0" placeholder="${p.default_cpp}"></label>
+      <label>Balance <input data-bal="${k}" type="number" min="0" step="1000" placeholder="0"></label></div></div>`);
+  }
+  for (const [k, c] of Object.entries(META.transfers)) {
+    const to = Object.keys(c.partners).map(p => META.programs[p]?.short ?? p).join(", ");
+    cards.push(`<div class="set-card"><h4>${esc(c.name)}</h4>
+      <label>Balance <input data-bal="${k}" type="number" min="0" step="1000" placeholder="0"></label>
+      <p class="hint">Transfers 1:1 to ${esc(to)}</p></div>`);
+  }
+  $("#programs").innerHTML = cards.join("");
+
+  const saved = load("pointhop-form") || {};
+  const d = new Date(); d.setDate(d.getDate() + 30);
+  saved.date = saved.date && saved.date >= new Date().toISOString().slice(0, 10) ? saved.date : d.toISOString().slice(0, 10);
+  for (const el of document.querySelectorAll("input[name], select[name]")) if (saved[el.name] != null) el.value = saved[el.name];
+  for (const el of document.querySelectorAll("[data-cpp]")) el.value = saved.cpp?.[el.dataset.cpp] ?? "";
+  for (const el of document.querySelectorAll("[data-bal]")) el.value = saved.balances?.[el.dataset.bal] ?? "";
+}
+
+function readForm() {
+  const f = {};
+  for (const el of document.querySelectorAll("input[name], select[name]")) f[el.name] = el.value;
+  f.hubs = (f.hubs || "").split(/[ ,]+/).filter(Boolean);
+  f.cpp = {}; f.balances = {};
+  for (const el of document.querySelectorAll("[data-cpp]")) if (el.value) f.cpp[el.dataset.cpp] = el.value;
+  for (const el of document.querySelectorAll("[data-bal]")) if (el.value) f.balances[el.dataset.bal] = el.value;
+  return f;
+}
+
+$("#form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = readForm();
+  store("pointhop-form", { ...f, hubs: f.hubs.join(", ") });
+  $("#go").disabled = true; $("#go").textContent = "Searching…";
+  $("#out").innerHTML = `<div class="empty">Searching direct tickets and connection cities…</div>`;
+  try {
+    const r = await fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || "Search failed");
+    LAST = data; render();
+  } catch (err) {
+    $("#out").innerHTML = `<div class="error">${esc(err.message)}</div>`;
+  } finally {
+    $("#go").disabled = false; $("#go").textContent = "Search";
+  }
+});
+
+const progName = k => META.programs[k]?.name ?? k;
+const curName = k => META.programs[k]?.name ?? META.transfers[k]?.name ?? k;
+function fmtTime(iso) { return iso.slice(11, 16); }
+function fmtDay(iso) { return new Date(iso.slice(0, 10) + "T12:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); }
+function hm(min) { const h = Math.floor(min / 60), m = min % 60; return (h ? h + "h " : "") + (m ? m + "m" : ""); }
+
+function render() {
+  const d = LAST;
+  const tabs = [["all", "All trips"], ["points", "Points only"], ["mixed", "Cash + points"], ["cash", "Cash only"]];
+  const tabHtml = tabs.map(([k, label]) => {
+    const best = k === "all" ? Math.min(...Object.values(d.best_by_type)) : d.best_by_type[k];
+    const sub = best != null && isFinite(best) ? "from " + money(best) : "none found";
+    return `<button class="tab ${TAB === k ? "on" : ""}" data-tab="${k}">${label}<small>${sub}</small></button>`;
+  }).join("");
+  const trips = d.trips_by_type[TAB] || [];
+  const notes = [`${num(d.total_found)} combinations from ${d.routes_checked.length} routes`, `${d.requests} searches`];
+  if (d.errors.length) notes.push(`${d.errors.length} airline searches failed`);
+
+  $("#out").innerHTML = `<div class="tabs">${tabHtml}</div>
+    <div class="meta">${esc(notes.join(" · "))}. Prices count points at your value per point.</div>
+    ${d.errors.length ? `<div class="meta" style="color:var(--warn)">${d.errors.map(esc).join("<br>")}</div>` : ""}
+    ${trips.length ? trips.map(tripHtml).join("") : `<div class="empty">No trips of this kind. Try more self-transfers, a different date, or other connection cities.</div>`}`;
+  for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => { TAB = b.dataset.tab; render(); };
+}
+
+function tripHtml(t) {
+  const parts = [];
+  if (t.cash_usd) parts.push(money(t.cash_usd) + (t.payment_type === "points" ? " taxes" : " cash"));
+  for (const [p, m] of Object.entries(t.miles_by_program)) parts.push(num(m) + " " + (META.programs[p]?.short ?? p) + " " + META.programs[p].unit);
+  const badge = { points: "Points", cash: "Cash", mixed: "Cash + points" }[t.payment_type];
+  const stops = t.self_transfers ? `${t.self_transfers} self-transfer${t.self_transfers > 1 ? "s" : ""}` : "one ticket";
+  const route = [t.tickets[0].segments[0].origin, ...t.tickets.map(x => x.segments.at(-1).destination)].join(" → ");
+
+  let body = "";
+  t.tickets.forEach((o, i) => {
+    const pay = o.program
+      ? `${num(o.miles)} ${esc(META.programs[o.program]?.short ?? o.program)}<span>+ ${money(o.cash_usd)} taxes${o.seats_left ? " · " + o.seats_left + " left" : ""}</span>`
+      : `${money(o.cash_usd)} cash<span>${esc(o.source)}</span>`;
+    const segs = o.segments.map(s => `<div class="seg"><code>${esc(s.flight_no)}</code>${esc(s.origin)} ${fmtTime(s.depart)} → ${esc(s.destination)} ${fmtTime(s.arrive)} <span style="color:var(--muted)">· ${fmtDay(s.depart)}</span></div>`).join("");
+    body += `<div class="ticket"><div class="pay">${pay}</div><div>${segs}</div><a href="${esc(o.booking_url)}" target="_blank" rel="noopener">Book ↗</a></div>`;
+    const l = t.layovers[i];
+    if (l) {
+      const extra = l.warnings.slice(1).map(w => `<div class="w">${esc(w)}</div>`).join("");
+      body += `<div class="lay"><b>${hm(l.minutes)} in ${esc(l.airport)}</b>${l.overnight ? " · overnight" : ""} · separate tickets, re-check bags${extra}</div>`;
+    }
+  });
+
+  let fund = "";
+  if (t.affordable === false) {
+    fund = `<div class="fund" style="color:var(--warn)">Not enough points: short ${Object.entries(t.shortfall).map(([p, n]) => num(n) + " " + progName(p)).join(", ")}</div>`;
+  } else if (t.funding_plan.length) {
+    fund = `<div class="fund">How to pay: ` + t.funding_plan.map(s => s.use === s.into
+      ? `use ${num(s.points)} ${esc(progName(s.into))}`
+      : `transfer ${num(s.points)} ${esc(curName(s.use))} → ${esc(progName(s.into))}`).join("; ") + `</div>`;
+  }
+
+  return `<div class="trip">
+    <div class="trip-head">
+      <span class="price">${money(t.effective_usd)}</span>
+      <span class="badge b-${t.payment_type}">${badge}</span>
+      ${t.affordable === false ? `<span class="badge b-short">Not enough points</span>` : ""}
+      <span class="breakdown">${esc(parts.join(" + "))} · ${hm(t.travel_minutes)} · ${stops}</span>
+      <span class="route">${esc(route)}</span>
+    </div>
+    <div class="tickets">${body}</div>${fund}
+  </div>`;
+}
+
+init();
+</script>
+</body>
+</html>

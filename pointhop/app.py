@@ -1,0 +1,92 @@
+"""Pointhop: self-transfer flight search on points, cash, or both.
+
+Run:  python app.py   then open http://127.0.0.1:5050
+"""
+from __future__ import annotations
+
+import hmac
+import os
+from datetime import date
+
+from flask import Flask, Response, jsonify, request, send_from_directory
+
+from engine.airports import AIRPORTS, DEFAULT_HUBS
+from engine.programs import PROGRAMS, TRANSFERS
+from engine.search import SearchParams, search
+from providers.sample import SampleProvider
+
+app = Flask(__name__, static_folder="static")
+
+# When APP_PASSWORD is set (phone mode and Render), every page asks for it.
+# Your browser shows a login box; the username can be anything.
+PASSWORD = os.environ.get("APP_PASSWORD", "")
+
+
+@app.before_request
+def require_password():
+    if not PASSWORD:
+        return None
+    auth = request.authorization
+    if auth and auth.password and hmac.compare_digest(auth.password, PASSWORD):
+        return None
+    return Response("Password required", 401, {"WWW-Authenticate": 'Basic realm="Pointhop"'})
+
+# Which data sources to use. Real airline searchers get added here as they're built.
+# POINTHOP_PROVIDERS=sample (default)
+AVAILABLE = {"sample": SampleProvider}
+
+
+def active_providers():
+    names = os.environ.get("POINTHOP_PROVIDERS", "sample").split(",")
+    return [AVAILABLE[n.strip()]() for n in names if n.strip() in AVAILABLE]
+
+
+@app.get("/")
+def index():
+    return send_from_directory(app.static_folder, "index.html")
+
+
+@app.get("/api/meta")
+def meta():
+    return jsonify({
+        "programs": PROGRAMS,
+        "transfers": TRANSFERS,
+        "airports": {k: v[0] for k, v in sorted(AIRPORTS.items())},
+        "default_hubs": DEFAULT_HUBS,
+        "providers": [p.name for p in active_providers()],
+    })
+
+
+@app.post("/api/search")
+def api_search():
+    b = request.get_json(force=True)
+    try:
+        origin = b["origin"].strip().upper()
+        destination = b["destination"].strip().upper()
+        params = SearchParams(
+            origin=origin,
+            destination=destination,
+            depart_date=date.fromisoformat(b["date"]),
+            cabin=b.get("cabin", "economy"),
+            max_tickets=max(1, min(3, int(b.get("max_tickets", 2)))),
+            min_connection_min=int(float(b.get("min_connection_hours", 3)) * 60),
+            max_layover_hours=int(b.get("max_layover_hours", 24)),
+            hubs=[h.strip().upper() for h in b.get("hubs", []) if h.strip()] or None,
+            cpp={k: float(v) for k, v in (b.get("cpp") or {}).items() if v not in ("", None)},
+            balances={k: int(v) for k, v in (b.get("balances") or {}).items() if v not in ("", None, 0)},
+        )
+    except (KeyError, ValueError) as e:
+        return jsonify({"error": f"Check the search form: {e}"}), 400
+    if origin == destination:
+        return jsonify({"error": "Origin and destination are the same."}), 400
+
+    result = search(params, active_providers())
+    result["providers"] = [p.name for p in active_providers()]
+    return jsonify(result)
+
+
+if __name__ == "__main__":
+    host = os.environ.get("POINTHOP_HOST", "127.0.0.1")
+    if host != "127.0.0.1" and not PASSWORD:
+        raise SystemExit("Refusing to open Pointhop to other devices without APP_PASSWORD set.")
+    app.run(host=host, port=int(os.environ.get("PORT", 5050)), debug=False)
