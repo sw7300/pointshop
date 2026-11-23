@@ -1,9 +1,8 @@
 """Core data types shared by providers and the trip engine."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -28,14 +27,14 @@ class Offer:
     segments: tuple[Segment, ...]
     cabin: str                      # "economy" | "premium" | "business" | "first"
     cash_usd: float                 # fare (cash) or taxes/fees (award)
-    program: Optional[str] = None   # loyalty program key, e.g. "united"
+    program: str | None = None      # loyalty program key, e.g. "united"
     miles: int = 0
     source: str = ""                # which provider produced it
     booking_url: str = ""
-    seats_left: Optional[int] = None
-    updated_at: Optional[str] = None  # when the price was last checked (cached sources)
-    stops_override: Optional[int] = None  # when segments don't list every stop
-    ref: Optional[str] = None             # the source's own ID, used to ask it to recheck
+    seats_left: int | None = None
+    updated_at: str | None = None      # when the price was last checked (cached sources)
+    stops_override: int | None = None  # when segments don't list every stop
+    ref: str | None = None             # the source's own ID, used to ask it to recheck
 
     @property
     def stops(self) -> int:
@@ -81,7 +80,7 @@ class Trip:
     miles_by_program: dict[str, int] = field(default_factory=dict)
     effective_usd: float = 0.0                  # cash + points valued at your cents-per-point
     payment_type: str = ""                      # "points" | "cash" | "mixed"
-    affordable: Optional[bool] = None           # None = no balances given
+    affordable: bool | None = None              # None = no balances given
     funding_plan: list[dict] = field(default_factory=list)
     shortfall: dict[str, int] = field(default_factory=dict)
 

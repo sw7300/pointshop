@@ -6,10 +6,11 @@ The engine does all the joining, pricing and ranking.
 """
 from __future__ import annotations
 
-import time
 import threading
+import time
 from datetime import date
 from typing import Protocol
+from urllib.parse import quote
 
 from engine.models import Offer
 
@@ -19,6 +20,12 @@ class Provider(Protocol):
 
     def search(self, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
         ...
+
+
+def google_flights_link(origin: str, destination: str, day: date) -> str:
+    """A Google Flights search for this one-way flight, for the Book link."""
+    return "https://www.google.com/travel/flights?q=" + quote(
+        f"one way flights from {origin} to {destination} on {day.isoformat()}")
 
 
 class Blocked(Exception):

@@ -6,6 +6,7 @@ ratios from time to time, so check before you transfer.
 import math
 from datetime import date
 
+
 # Airline programs whose award seats the tool can price.
 # key: our name for the program; seats_aero: that program's code at seats.aero.
 def _p(short, name, cpp, url, seats_aero, unit="miles"):

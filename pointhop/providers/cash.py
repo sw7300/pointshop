@@ -44,7 +44,6 @@ class CashProvider:
         self.notes: list[str] = []
         self.paid_calls = 0
         self.limit = PAID_LOOKUPS_PER_SEARCH  # the page can set this per search
-        self.skipped = 0
         self._count_lock = threading.Lock()
 
     def search(self, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
@@ -71,12 +70,13 @@ class CashProvider:
         if offers is None and self.paid:
             with self._count_lock:
                 over = self.paid_calls >= self.limit
-                if over:
-                    self.skipped += 1
-                else:
+                if not over:
                     self.paid_calls += 1
             if over:
-                self._note_limit()
+                self._note(f"Cash prices: used this search's limit of {self.limit} SerpApi lookups, "
+                           "so some days or connection cities have no cash prices (the dates closest to yours "
+                           f"were checked first). Searching the same thing again within {CACHE_HOURS} hours is "
+                           "free. You can raise the limit under Points & settings.")
                 return []
             offers = self.paid.search(origin, destination, day, cabin)
         if offers is None:
@@ -85,14 +85,6 @@ class CashProvider:
         with _lock:
             _cache[k] = (time.time(), offers)
         return offers
-
-    def _note_limit(self) -> None:
-        text = (f"Cash prices: used this search's limit of {self.limit} SerpApi lookups, "
-                "so some days or connection cities have no cash prices (the dates closest to yours were "
-                "checked first). Searching the same thing again within 6 hours is free. "
-                "You can raise the limit under Points & settings.")
-        if text not in self.notes:
-            self.notes.append(text)
 
     def _note(self, text: str) -> None:
         if text not in self.notes:

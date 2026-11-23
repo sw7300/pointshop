@@ -8,11 +8,11 @@ from __future__ import annotations
 import hashlib
 import random
 from datetime import date, datetime, timedelta
-from urllib.parse import quote
 
 from engine.airports import AIRPORTS, airports_in, distance_km
 from engine.models import Offer, Segment
 from engine.programs import PROGRAMS
+from providers.base import google_flights_link
 
 # carrier: (name, kind, award programs that can book it)
 CARRIERS = {
@@ -54,10 +54,6 @@ def _saver_miles(km: float) -> int:
     return 60_000
 
 
-def _cash_link(o: str, d: str, day: date) -> str:
-    return "https://www.google.com/travel/flights?q=" + quote(f"one way flights from {o} to {d} on {day.isoformat()}")
-
-
 class SampleProvider:
     name = "Sample data"
 
@@ -93,7 +89,7 @@ class SampleProvider:
         offers: list[Offer] = []
 
         for c in carriers:
-            cname, kind, programs = CARRIERS[c]
+            _, kind, programs = CARRIERS[c]
             for _ in range(r.randint(1, 3)):
                 dep = datetime.combine(day, datetime.min.time()) + timedelta(
                     hours=r.randint(6, 23), minutes=r.choice([0, 10, 25, 40, 55]))
@@ -106,7 +102,7 @@ class SampleProvider:
                 fare = (35 + km * per_km) * CABIN_CASH[cabin] * r.uniform(0.65, 1.7)
                 if self.include_cash:
                     offers.append(Offer(segments=(seg,), cabin=cabin, cash_usd=round(fare, 2),
-                                        source=f"{self.name} (cash)", booking_url=_cash_link(origin, destination, day)))
+                                        source=f"{self.name} (cash)", booking_url=google_flights_link(origin, destination, day)))
 
                 # Award prices in each program that can book this flight
                 for prog in (programs if self.include_awards else []):

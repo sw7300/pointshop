@@ -8,11 +8,10 @@ when Google changes things, and Google may refuse requests from cloud servers.
 from __future__ import annotations
 
 from datetime import date, datetime
-from urllib.parse import quote
 
 from engine.airports import airports_in
 from engine.models import Offer, Segment
-from providers.base import Blocked, Polite
+from providers.base import Blocked, Polite, google_flights_link
 
 SEAT = {"economy": "ECONOMY", "premium": "PREMIUM_ECONOMY", "business": "BUSINESS", "first": "FIRST"}
 
@@ -32,10 +31,6 @@ def _code(enum_value) -> str:
 
 def _dt(value) -> datetime:
     return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
-
-
-def _link(o: str, d: str, day: date) -> str:
-    return "https://www.google.com/travel/flights?q=" + quote(f"one way flights from {o} to {d} on {day.isoformat()}")
 
 
 def to_offers(results, origin: str, destination: str, day: date, cabin: str, source: str) -> list[Offer]:
@@ -58,7 +53,7 @@ def to_offers(results, origin: str, destination: str, day: date, cabin: str, sou
             for l in legs
         )
         offers.append(Offer(segments=segs, cabin=cabin, cash_usd=float(price), source=source,
-                            booking_url=_link(origin, destination, day)))
+                            booking_url=google_flights_link(origin, destination, day)))
     return offers
 
 
@@ -70,8 +65,7 @@ class GoogleFlightsProvider:
         self.failures = 0
 
     def search(self, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
-        from fli.models import (Airport, FlightSearchFilters, FlightSegment, MaxStops,
-                                PassengerInfo, SeatType, SortBy)
+        from fli.models import Airport, FlightSearchFilters, FlightSegment, MaxStops, PassengerInfo, SeatType, SortBy
         from fli.search import SearchFlights
 
         dep = [[Airport[a], 0] for a in airports_in(origin) if a in Airport.__members__]
@@ -95,6 +89,6 @@ class GoogleFlightsProvider:
             if self.failures >= 3:
                 # Several failures in one search usually means Google is refusing us.
                 self.pace.blocked = True
-                raise Blocked(f"Google Flights stopped answering ({e}); skipping the rest of this search")
+                raise Blocked(f"Google Flights stopped answering ({e}); skipping the rest of this search") from e
             raise
         return to_offers(results, origin, destination, day, cabin, self.name)

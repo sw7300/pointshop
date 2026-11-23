@@ -133,7 +133,8 @@ def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict 
                 segments=segs, cabin=cabin, cash_usd=round(taxes, 2), program=program,
                 stops_override=int(stops) if isinstance(stops, int) and len(segs) == 1 else None,
                 miles=int(trip["MileageCost"]), source="seats.aero",
-                booking_url=PROGRAMS.get(program, {}).get("book_url", "https://seats.aero/"), seats_left=trip.get("RemainingSeats") or None,
+                booking_url=PROGRAMS.get(program, {}).get("book_url", "https://seats.aero/"),
+                seats_left=trip.get("RemainingSeats") or None,
                 updated_at=trip.get("UpdatedAt") or avail.get("UpdatedAt"),
                 ref=avail.get("ID"),
             ))
@@ -190,8 +191,8 @@ class SeatsAeroProvider:
             elif e.code == 429:
                 self.blocked = "seats.aero daily API limit reached; try again tomorrow"
             else:
-                raise RuntimeError(f"seats.aero answered {e.code}")
-            raise Blocked(self.blocked)
+                raise RuntimeError(f"seats.aero answered {e.code}") from e
+            raise Blocked(self.blocked) from e
 
     def search(self, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
         if self.blocked:

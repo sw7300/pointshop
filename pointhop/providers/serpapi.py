@@ -13,11 +13,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime
-from urllib.parse import quote
 
 from engine.airports import airports_in
 from engine.models import Offer, Segment
-from providers.base import Blocked
+from providers.base import Blocked, google_flights_link
 
 API = "https://serpapi.com/search.json"
 CLASS = {"economy": 1, "premium": 2, "business": 3, "first": 4}
@@ -25,10 +24,6 @@ CLASS = {"economy": 1, "premium": 2, "business": 3, "first": 4}
 
 def key() -> str:
     return os.environ.get("SERPAPI_KEY", "").strip()
-
-
-def _link(o: str, d: str, day: date) -> str:
-    return "https://www.google.com/travel/flights?q=" + quote(f"one way flights from {o} to {d} on {day.isoformat()}")
 
 
 def to_offers(body: dict, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
@@ -52,7 +47,7 @@ def to_offers(body: dict, origin: str, destination: str, day: date, cabin: str) 
         except (KeyError, ValueError):
             continue
         offers.append(Offer(segments=segs, cabin=cabin, cash_usd=float(price),
-                            source="Google Flights (SerpApi)", booking_url=_link(origin, destination, day)))
+                            source="Google Flights (SerpApi)", booking_url=google_flights_link(origin, destination, day)))
     return offers
 
 
@@ -80,8 +75,8 @@ class SerpApiProvider:
                 msg = ""
             if e.code in (401, 403) or "run out" in msg.lower() or "invalid api key" in msg.lower():
                 self.blocked = f"SerpApi: {msg or 'key rejected'}"
-                raise Blocked(self.blocked)
-            raise RuntimeError(f"SerpApi answered {e.code} {msg}".strip())
+                raise Blocked(self.blocked) from e
+            raise RuntimeError(f"SerpApi answered {e.code} {msg}".strip()) from e
         if body.get("error"):
             if "no results" in body["error"].lower():
                 return []
