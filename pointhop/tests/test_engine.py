@@ -281,3 +281,26 @@ class HiddenProgramTests(unittest.TestCase):
         import app
         c = app.app.test_client()
         self.assertIn("smiles", c.get("/api/meta").get_json()["hidden_by_default"])
+
+
+class SeatsAeroRefreshTests(unittest.TestCase):
+    def test_refresh_polls_until_complete(self):
+        import io, json as _json
+        from unittest import mock
+        import providers.seatsaero as sa
+        replies = iter([{"complete": False, "counts": {"queued": 2}}, {"complete": True, "counts": {"succeeded": 2}, "quota": 48}])
+        calls = []
+
+        def fake_urlopen(req, timeout=0):
+            calls.append(_json.loads(req.data))
+            return io.BytesIO(_json.dumps(next(replies)).encode())
+
+        with mock.patch.object(sa.urllib.request, "urlopen", fake_urlopen), mock.patch.object(sa.time, "sleep", lambda s: None):
+            res = sa.refresh(["a", "b", "a"], api_key="k")
+        self.assertTrue(res["ok"] and res["complete"])
+        self.assertEqual(calls[0], {"availability_ids": ["a", "b"]})
+        self.assertIn("48", res["message"])
+
+    def test_refresh_without_key(self):
+        import providers.seatsaero as sa
+        self.assertFalse(sa.refresh(["a"], api_key="")["ok"] if sa.key() == "" else False)

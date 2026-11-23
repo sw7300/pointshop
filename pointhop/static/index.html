@@ -187,12 +187,13 @@ function readForm() {
   return f;
 }
 
-$("#form").addEventListener("submit", async e => {
-  e.preventDefault();
+let LAST_FORM = null;
+async function runSearch(quiet) {
   const f = readForm();
+  LAST_FORM = f;
   store("pointhop-form", { ...f, hubs: f.hubs.join(", ") });
   $("#go").disabled = true; $("#go").textContent = "Searching…";
-  $("#out").innerHTML = `<div class="empty">Searching direct tickets and connection cities…</div>`;
+  if (!quiet) $("#out").innerHTML = `<div class="empty">Searching direct tickets and connection cities…</div>`;
   try {
     const r = await fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
     const data = await r.json();
@@ -203,7 +204,25 @@ $("#form").addEventListener("submit", async e => {
   } finally {
     $("#go").disabled = false; $("#go").textContent = "Search";
   }
-});
+}
+$("#form").addEventListener("submit", e => { e.preventDefault(); REFRESH_MSG = ""; runSearch(false); });
+
+let REFRESH_MSG = "";
+async function refreshPoints() {
+  const ids = [...new Set((LAST.trips_by_type[TAB] || []).flatMap(t => t.tickets).filter(o => o.program && o.ref).map(o => o.ref))].slice(0, 25);
+  if (!ids.length) return;
+  const btn = $("#refresh");
+  btn.disabled = true;
+  btn.textContent = `Asking seats.aero to recheck ${ids.length} prices… (up to a minute)`;
+  try {
+    const r = await fetch("/api/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+    const res = await r.json();
+    REFRESH_MSG = res.message || "";
+    if (res.ok) await runSearch(true); else render();
+  } catch (err) {
+    REFRESH_MSG = "Refresh failed: " + err.message; render();
+  }
+}
 
 const progName = k => META.programs[k]?.name ?? k;
 const curName = k => META.programs[k]?.name ?? META.transfers[k]?.name ?? k;
@@ -232,8 +251,25 @@ function render() {
     <div class="meta">${esc(notes.join(" · "))}. Prices count points at your value per point.</div>
     ${d.errors.length ? `<div class="meta" style="color:var(--warn)">${d.errors.map(esc).join("<br>")}</div>` : ""}
     ${(d.notes || []).length ? `<div class="meta">${d.notes.map(esc).join("<br>")}</div>` : ""}
-    ${trips.length ? trips.map(tripHtml).join("") : `<div class="empty">No trips of this kind. Try more self-transfers, a different date, or other connection cities.</div>`}`;
+    ${refreshBar(trips)}
+    ${trips.length ? trips.map(tripHtml).join("") : `<div class="empty">${emptyMessage()}</div>`}`;
   for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => { TAB = b.dataset.tab; render(); };
+  if ($("#refresh")) $("#refresh").onclick = refreshPoints;
+}
+
+function emptyMessage() {
+  const oneTicket = LAST_FORM && String(LAST_FORM.max_tickets) === "1";
+  if (TAB === "mixed" && oneTicket)
+    return "Cash + points trips need at least two tickets: one paid in cash, one in points. Set <b>Separate tickets</b> to <b>Up to 1 self-transfer</b> and search again.";
+  return "No trips of this kind. Try more self-transfers, a different date, or other connection cities.";
+}
+
+function refreshBar(trips) {
+  const awards = trips.flatMap(t => t.tickets).filter(o => o.program && o.ref);
+  const msg = REFRESH_MSG ? `<span class="meta" style="margin:0">${esc(REFRESH_MSG)}</span>` : "";
+  if (!awards.length) return msg ? `<div style="margin-bottom:10px">${msg}</div>` : "";
+  return `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+    <button class="tab" id="refresh" style="padding:6px 12px">↻ Refresh points prices on this tab</button>${msg}</div>`;
 }
 
 function tripHtml(t) {

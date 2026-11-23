@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,6 +24,7 @@ from engine.programs import PROGRAMS, SEATS_AERO_SOURCES
 from providers.base import Blocked
 
 API = "https://seats.aero/partnerapi/search"
+REFRESH_API = "https://seats.aero/partnerapi/refresh"
 
 # Rough rates for award taxes charged in other currencies (good enough to rank trips).
 TO_USD = {"USD": 1.0, "EUR": 1.08, "GBP": 1.27, "CAD": 0.72, "AUD": 0.65, "ILS": 0.27,
@@ -133,6 +135,7 @@ def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict 
                 miles=int(trip["MileageCost"]), source="seats.aero",
                 booking_url=PROGRAMS.get(program, {}).get("book_url", "https://seats.aero/"), seats_left=trip.get("RemainingSeats") or None,
                 updated_at=trip.get("UpdatedAt") or avail.get("UpdatedAt"),
+                ref=avail.get("ID"),
             ))
     return offers
 
@@ -219,3 +222,48 @@ class SeatsAeroProvider:
                 offers = offers + new
                 self._cache[k] = (covered | days, offers)
         return [o for o in offers if o.depart.date() == day]
+
+
+def refresh(ids: list[str], api_key: str | None = None, wait_seconds: int = 75) -> dict:
+    """Ask seats.aero to recheck these listings live, and wait until they're done.
+
+    Costs one credit from your daily refresh quota per listing actually queued;
+    fresh ones and ones already refreshing are free. Returns a short summary.
+    """
+    k = api_key or key()
+    ids = [i for i in dict.fromkeys(ids) if i][:250]
+    if not k:
+        return {"ok": False, "message": "No seats.aero key is set up."}
+    if not ids:
+        return {"ok": False, "message": "No points prices to refresh."}
+
+    def post() -> dict:
+        req = urllib.request.Request(
+            REFRESH_API, data=json.dumps({"availability_ids": ids}).encode(), method="POST",
+            headers={"Partner-Authorization": k, "Content-Type": "application/json", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return json.load(r)
+
+    deadline = time.time() + wait_seconds
+    try:
+        body = post()  # queues stale items; repeating the call only polls (free)
+        while not body.get("complete") and time.time() < deadline:
+            time.sleep(4)
+            body = post()
+    except urllib.error.HTTPError as e:
+        try:
+            detail = e.read().decode()[:200]
+        except Exception:
+            detail = ""
+        return {"ok": False, "message": f"seats.aero refused the refresh ({e.code}). {detail}".strip()}
+
+    counts = body.get("counts") or {}
+    quota = body.get("quota")
+    done = bool(body.get("complete"))
+    parts = []
+    if counts:
+        parts.append(", ".join(f"{v} {k.replace('_', ' ')}" for k, v in counts.items() if v))
+    if quota is not None:
+        parts.append(f"refresh credits left today: {quota if not isinstance(quota, dict) else quota.get('remaining', quota)}")
+    msg = ("Rechecked. " if done else "Still rechecking some prices; search again in a minute. ") + "; ".join(parts)
+    return {"ok": True, "complete": done, "message": msg.strip(), "counts": counts, "quota": quota}

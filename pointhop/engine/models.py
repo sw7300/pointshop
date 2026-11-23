@@ -35,6 +35,7 @@ class Offer:
     seats_left: Optional[int] = None
     updated_at: Optional[str] = None  # when the price was last checked (cached sources)
     stops_override: Optional[int] = None  # when segments don't list every stop
+    ref: Optional[str] = None             # the source's own ID, used to ask it to recheck
 
     @property
     def stops(self) -> int:
@@ -108,6 +109,7 @@ class Trip:
                     "seats_left": o.seats_left,
                     "updated_at": o.updated_at,
                     "stops": o.stops,
+                    "ref": o.ref,
                 }
                 for o in self.tickets
             ],

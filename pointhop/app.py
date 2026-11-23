@@ -16,7 +16,7 @@ from engine.search import SearchParams, search
 from providers.cash import CashProvider, configured as cash_configured
 from providers.googleflights import GoogleFlightsProvider
 from providers.sample import SampleProvider
-from providers.seatsaero import SeatsAeroProvider, key as seats_aero_key
+from providers.seatsaero import SeatsAeroProvider, key as seats_aero_key, refresh as seats_aero_refresh
 
 app = Flask(__name__, static_folder="static")
 
@@ -110,6 +110,14 @@ def api_search():
     result = search(params, active_providers())
     result["providers"] = [p.name for p in active_providers()]
     return jsonify(result)
+
+
+@app.post("/api/refresh")
+def api_refresh():
+    ids = (request.get_json(force=True) or {}).get("ids") or []
+    if not isinstance(ids, list):
+        return jsonify({"ok": False, "message": "Bad request"}), 400
+    return jsonify(seats_aero_refresh([str(i) for i in ids][:60]))
 
 
 if __name__ == "__main__":
