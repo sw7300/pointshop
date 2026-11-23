@@ -44,6 +44,15 @@ On the free plan the app goes to sleep after 15 quiet minutes, so the first visi
 takes about a minute. Airline sites often block cloud servers, so real award searches may only
 work through Option A.
 
+## Round trips
+
+Fill in **Return** to search both ways. Each direction is its own self-transfer search, so the
+outbound and return can use different connection cities and different ways to pay. Pointhop
+picks the best pair whose return leaves after you land, and checks your points balances against
+both directions together. Switch between Outbound and Return to choose a different trip for
+either one; the total updates as you go. A round trip takes about twice as long to search, and
+the cash lookup limit is split between the two directions.
+
 ## Real data sources
 
 - **Cash fares:** Google Flights, through the free `flights` package. Turns on automatically.

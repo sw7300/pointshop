@@ -6,7 +6,7 @@ import itertools
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from .airports import pick_hubs, distance_km, known, AIRPORTS
 from .models import Layover, Offer, Trip
@@ -336,3 +336,59 @@ def search(p: SearchParams, providers) -> dict:
                    for msg, routes in list(cache.errors.items())[:10]],
         "notes": [n for prov in providers for n in getattr(prov, "notes", [])],
     }
+
+
+def combine(out: dict, back: dict, p: SearchParams) -> dict:
+    """One outbound and one return trip (as returned by `search`) priced together.
+
+    Points are pooled across both directions, so the balance check runs on the
+    combined miles: two trips that each fit your balances may not fit together.
+    """
+    miles: dict[str, int] = dict(out["miles_by_program"])
+    for k, v in back["miles_by_program"].items():
+        miles[k] = miles.get(k, 0) + v
+    arrive = datetime.fromisoformat(out["arrive"])
+    leave = datetime.fromisoformat(back["depart"])
+    pair = {
+        "cash_usd": round(out["cash_usd"] + back["cash_usd"], 2),
+        "effective_usd": round(out["effective_usd"] + back["effective_usd"], 2),
+        "miles_by_program": miles,
+        "nights": (leave.date() - arrive.date()).days,
+        "hours_there": round((leave - arrive).total_seconds() / 3600, 1),
+        "fits": leave - arrive >= timedelta(minutes=p.min_connection_min),
+        "affordable": None, "funding_plan": [], "shortfall": {},
+    }
+    if p.balances:
+        if miles:
+            pair["affordable"], pair["funding_plan"], pair["shortfall"] = plan_funding(
+                miles, p.balances, p.active_bonuses())
+        else:
+            pair["affordable"] = True
+    return pair
+
+
+def best_round_trip(outs: list[dict], backs: list[dict], p: SearchParams,
+                    top: int = 60, max_checks: int = 2000) -> dict | None:
+    """The cheapest outbound + return pair where the return leaves after you land.
+
+    With balances given, the cheapest pair your points can pay for wins; if none
+    can, the cheapest pair overall is returned (flagged as not affordable).
+    """
+    o_idx = sorted(range(len(outs)), key=lambda i: outs[i]["effective_usd"])[:top]
+    b_idx = sorted(range(len(backs)), key=lambda j: backs[j]["effective_usd"])[:top]
+    candidates = sorted(((i, j) for i in o_idx for j in b_idx),
+                        key=lambda ij: outs[ij[0]]["effective_usd"] + backs[ij[1]]["effective_usd"])
+    fallback = None
+    checks = 0
+    for i, j in candidates:
+        pair = combine(outs[i], backs[j], p)
+        if not pair["fits"]:
+            continue
+        pair.update({"out": i, "back": j})
+        if pair["affordable"] is not False:
+            return pair
+        fallback = fallback or pair
+        checks += 1
+        if checks >= max_checks:
+            break
+    return fallback

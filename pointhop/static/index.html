@@ -22,7 +22,7 @@
   .src { margin-left: auto; font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--cash-soft); color: var(--cash); }
   main { max-width: 1060px; margin: 0 auto; padding: 8px 28px 60px; }
 
-  form.search { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,1.3fr) auto; gap: 10px; background: var(--panel);
+  form.search { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1.1fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,1.3fr) auto; gap: 10px; background: var(--panel);
     border: 1px solid var(--line); border-radius: 14px; padding: 14px; align-items: end; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
   input, select { font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); min-width: 0; }
@@ -100,6 +100,26 @@
   .pv.great { background: var(--accent-soft); color: var(--accent); }
   .pv.fair { background: #f1f0ec; color: var(--ink); }
   .pv.poor { background: var(--warn-soft); color: var(--warn); }
+  .datewrap { position: relative; display: block; }
+  .datewrap input { width: 100%; }
+  .clear { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--muted);
+    font-size: 16px; line-height: 1; cursor: pointer; padding: 4px; }
+  label small.opt { font-weight: 400; }
+  .dirs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 22px 0 0; }
+  .dir { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 10px 14px; cursor: pointer; text-align: left; font: inherit; color: var(--ink); min-width: 0; }
+  .dir b { display: block; font-size: 15px; }
+  .dir small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dir.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .rt { background: var(--panel); border: 1px solid var(--ink); border-radius: 14px; padding: 14px 16px; margin-top: 18px; }
+  .rt-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .rt-legs { display: grid; gap: 4px; margin-top: 8px; font-size: 14px; }
+  .rt-legs button { font: inherit; font-size: 13px; background: none; border: 0; padding: 0; color: var(--accent); font-weight: 600; cursor: pointer; }
+  .rt-legs .lbl { display: inline-block; min-width: 88px; color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .pick { margin-left: auto; font: inherit; font-size: 13px; font-weight: 600; border: 1px solid var(--accent); color: var(--accent); background: #fff;
+    border-radius: 8px; padding: 4px 12px; cursor: pointer; }
+  .pick.on { background: var(--accent); color: #fff; }
+  .trip.chosen { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .clash { font-size: 13px; color: var(--warn); margin-top: 6px; }
   .empty, .error { padding: 30px; text-align: center; color: var(--muted); background: var(--panel); border-radius: 14px; border: 1px dashed var(--line); }
   .error { color: var(--warn); }
   @media (max-width: 860px) {
@@ -119,6 +139,8 @@
     .plist .prow.head.second { display: none; }
     .lay { padding-left: 10px; }
     .route { margin-left: 0; }
+    .pick { margin-left: 0; }
+    .dir { padding: 8px 10px; }
   }
 </style>
 </head>
@@ -132,7 +154,8 @@
   <form class="search" id="form">
     <label>From <input name="origin" list="airports" placeholder="TLV" required></label>
     <label>To <input name="destination" list="airports" placeholder="SFO" required></label>
-    <label>Date <input name="date" type="date" required></label>
+    <label>Depart <input name="date" type="date" required></label>
+    <label><span>Return <small class="opt">optional</small></span><span class="datewrap"><input name="return_date" type="date"><button type="button" class="clear" id="noreturn" aria-label="One way: clear the return date" hidden>×</button></span></label>
     <label>Dates
       <select name="flex_days">
         <option value="0">Exact date</option>
@@ -230,6 +253,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const money = n => "$" + Math.round(n).toLocaleString();
 const num = n => Math.round(n).toLocaleString();
 let META = null, LAST = null, TAB = "all";
+let DIR = "out";             // round trips: which direction the list shows
+let PICK = null;             // round trips: { out: key, back: key } of the chosen trips
+const PAIRS = {};            // priced pairs from /api/pair, by "outKey||backKey"
 
 function store(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
 function load(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
@@ -274,6 +300,17 @@ async function init() {
   const d = new Date(); d.setDate(d.getDate() + 30);
   saved.date = saved.date && saved.date >= new Date().toISOString().slice(0, 10) ? saved.date : d.toISOString().slice(0, 10);
   for (const el of document.querySelectorAll("input[name], select[name]")) if (saved[el.name] != null) el.value = saved[el.name];
+  const ret = document.querySelector("[name=return_date]");
+  const syncReturn = () => {
+    const dep = document.querySelector("[name=date]").value;
+    ret.min = dep;
+    if (ret.value && dep && ret.value < dep) ret.value = "";
+    $("#noreturn").hidden = !ret.value;
+  };
+  document.querySelector("[name=date]").addEventListener("change", syncReturn);
+  ret.addEventListener("input", syncReturn);
+  $("#noreturn").onclick = () => { ret.value = ""; syncReturn(); };
+  syncReturn();
   for (const el of document.querySelectorAll("[data-cpp]")) el.value = saved.cpp?.[el.dataset.cpp] ?? "";
   for (const el of document.querySelectorAll("[data-bal]")) el.value = saved.balances?.[el.dataset.bal] ?? "";
   const hidden = saved.hide_programs ?? META.hidden_by_default;
@@ -371,19 +408,32 @@ async function runSearch(quiet) {
   LAST_FORM = f;
   store("pointhop-form", { ...f, hubs: f.hubs.join(", ") });
   $("#go").disabled = true; $("#go").textContent = "Searching…";
-  if (!quiet) $("#out").innerHTML = `<div class="empty">Searching direct tickets and connection cities…</div>`;
+  if (!quiet) $("#out").innerHTML = `<div class="empty">Searching direct tickets and connection cities${f.return_date ? " in both directions (about twice as long as one way)" : ""}…</div>`;
   try {
     const r = await fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || "Search failed");
-    LAST = data; render();
+    const before = PICK && LAST ? { out: PICK.out, back: PICK.back } : null;
+    LAST = data;
+    if (LAST.return) {
+      const has = (list, k) => list.some(t => tripKey(t) === k);
+      const bp = LAST.best_pair;
+      PICK = {
+        out: before && has(LAST.trips, before.out) ? before.out : bp ? tripKey(LAST.trips[bp.out]) : null,
+        back: before && has(LAST.return.trips, before.back) ? before.back : bp ? tripKey(LAST.return.trips[bp.back]) : null,
+      };
+      if (bp) PAIRS[tripKey(LAST.trips[bp.out]) + "||" + tripKey(LAST.return.trips[bp.back])] = bp;
+    } else {
+      PICK = null; DIR = "out";
+    }
+    render();
   } catch (err) {
     $("#out").innerHTML = `<div class="error">${esc(err.message)}</div>`;
   } finally {
     $("#go").disabled = false; $("#go").textContent = "Search";
   }
 }
-$("#form").addEventListener("submit", e => { e.preventDefault(); REFRESH_MSG = ""; DAY = "all"; runSearch(false); });
+$("#form").addEventListener("submit", e => { e.preventDefault(); REFRESH_MSG = ""; DAY = "all"; DIR = "out"; PICK = null; runSearch(false); });
 
 let REFRESH_MSG = "";
 async function refreshPoints() {
@@ -433,7 +483,13 @@ const SORTS = {
 const hourOf = iso => +iso.slice(11, 13) + +iso.slice(14, 16) / 60;
 const longestLayover = t => Math.max(0, ...t.layovers.map(l => l.minutes));
 const kindOf = t => (t.payment_type === "points" ? (t.self_transfers ? "points2" : "points1") : t.payment_type);
-const tabTrips = k => (k === "all" ? LAST.trips : LAST.trips.filter(t => kindOf(t) === k));
+const dirData = () => (DIR === "back" && LAST.return ? LAST.return : LAST);
+const tabTrips = k => (k === "all" ? dirData().trips : dirData().trips.filter(t => kindOf(t) === k));
+const tripKey = t => t.tickets.map(o => o.segments.map(s => s.flight_no + "@" + s.depart).join("+") + "|" + (o.program || "cash")).join(" / ");
+const pickedTrip = dir => {
+  if (!PICK || !PICK[dir] || !LAST?.return) return null;
+  return (dir === "back" ? LAST.return.trips : LAST.trips).find(t => tripKey(t) === PICK[dir]) || null;
+};
 
 function passes(t) {
   if (DAY !== "all" && t.depart.slice(0, 10) !== DAY) return false;
@@ -474,7 +530,7 @@ function dayStrip() {
   const days = Object.keys(byDay).sort();
   if (!days.length) return "";
   const low = Math.min(...Object.values(byDay));
-  const chosen = LAST_FORM.date;
+  const chosen = DIR === "back" ? LAST_FORM.return_date : LAST_FORM.date;
   const btn = (d, label, price) => `<button type="button" class="day ${DAY === d ? "on" : ""} ${price === low ? "low" : ""}" data-day="${d}">${label}<b>${price == null ? "Any" : money(price)}</b></button>`;
   return `<div class="days">${btn("all", "All dates", null)}${days.map(d =>
     btn(d, new Date(d + "T12:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) + (d === chosen ? " •" : ""), byDay[d])).join("")}</div>`;
@@ -495,7 +551,7 @@ function filterBar() {
 }
 
 function render() {
-  const d = LAST;
+  const d = dirData();
   const tabs = [["all", "All trips"], ["points1", "Points, one ticket"], ["points2", "Points + points"], ["mixed", "Cash + points"], ["cash", "Cash only"]];
   const tabHtml = tabs.map(([k, label]) => {
     const list = tabTrips(k).filter(passes);
@@ -509,7 +565,7 @@ function render() {
   const notes = [`${num(d.total_found)} combinations from ${d.routes_checked.length} routes`, `${d.requests} searches`];
   if (d.errors.length) notes.push(`some searches failed (details below)`);
 
-  $("#out").innerHTML = `<div class="tabs">${tabHtml}</div>
+  $("#out").innerHTML = `${roundTripHtml()}<div class="tabs">${tabHtml}</div>
     ${dayStrip()}
     ${filterBar()}
     <div class="meta">${esc(notes.join(" · "))}. Prices count points at your value per point.${hiddenByFilter ? ` ${hiddenByFilter} trips hidden by filters.` : ""}</div>
@@ -528,6 +584,88 @@ function render() {
   if ($("#resetf")) $("#resetf").onclick = () => { FILTER = { ...FILTER_DEFAULT }; store("pointhop-filter", FILTER); render(); };
   if ($("#moreres")) $("#moreres").onclick = () => { SHOWN += 40; render(); };
   if ($("#refresh")) $("#refresh").onclick = refreshPoints;
+  const switchTo = dir => { DIR = dir; TAB = "all"; DAY = "all"; SHOWN = 40; render(); };
+  for (const b of document.querySelectorAll("[data-dir]")) b.onclick = () => switchTo(b.dataset.dir);
+  for (const b of document.querySelectorAll("[data-goto]")) b.onclick = () => switchTo(b.dataset.goto);
+  for (const b of document.querySelectorAll("[data-pick]")) b.onclick = () => {
+    PICK[DIR] = tripKey(dirData().trips[+b.dataset.pick]);
+    render();
+  };
+  if ($("#bestpair")) $("#bestpair").onclick = () => {
+    const bp = LAST.best_pair;
+    PICK = { out: tripKey(LAST.trips[bp.out]), back: tripKey(LAST.return.trips[bp.back]) };
+    render();
+  };
+  pricePair();
+}
+
+function routeOf(t) { return [t.tickets[0].segments[0].origin, ...t.tickets.map(x => x.segments.at(-1).destination)].join(" → "); }
+
+function roundTripHtml() {
+  if (!LAST.return) return "";
+  const from = list => list.length ? "from " + money(Math.min(...list.map(t => t.effective_usd))) : "none found";
+  const o = LAST_FORM.origin.toUpperCase(), dst = LAST_FORM.destination.toUpperCase();
+  const dirs = `<div class="dirs">
+    <button class="dir ${DIR === "out" ? "on" : ""}" data-dir="out"><b>Outbound · ${esc(o)} → ${esc(dst)}</b><small>${fmtDay(LAST_FORM.date + "T00:00")} · ${from(LAST.trips)}</small></button>
+    <button class="dir ${DIR === "back" ? "on" : ""}" data-dir="back"><b>Return · ${esc(dst)} → ${esc(o)}</b><small>${fmtDay(LAST_FORM.return_date + "T00:00")} · ${from(LAST.return.trips)}</small></button>
+  </div>`;
+
+  const a = pickedTrip("out"), b = pickedTrip("back");
+  const leg = (dir, t, label) => `<div><span class="lbl">${label}</span>${t
+    ? `${money(t.effective_usd)} · ${fmtDay(t.depart)} ${fmtTime(t.depart)} · ${esc(routeOf(t))} ${DIR !== dir ? `<button type="button" data-goto="${dir}">change</button>` : ""}`
+    : `none chosen ${DIR !== dir ? `<button type="button" data-goto="${dir}">choose</button>` : "· pick one below"}`}</div>`;
+  let head, extra = "";
+  if (a && b) {
+    const p = PAIRS[tripKey(a) + "||" + tripKey(b)];
+    const parts = [];
+    if (p) {
+      if (p.cash_usd) parts.push(money(p.cash_usd) + " cash");
+      for (const [k, m] of Object.entries(p.miles_by_program)) parts.push(num(m) + " " + (META.programs[k]?.short ?? k) + " " + (META.programs[k]?.unit ?? "miles"));
+      parts.push(p.nights >= 1 ? `${p.nights} night${p.nights > 1 ? "s" : ""} there` : `${hm(Math.max(0, Math.round(p.hours_there * 60))) || "0m"} there`);
+    }
+    head = `<span class="price">${money(a.effective_usd + b.effective_usd)}</span><b>Round trip</b>
+      ${p && p.affordable === false ? `<span class="badge b-short">Not enough points for both</span>` : ""}
+      <span class="breakdown">${esc(parts.join(" · ") || "pricing…")}</span>`;
+    if (p && !p.fits) extra += `<div class="clash">This return leaves before, or too soon after, the outbound lands. Choose a later return or an earlier outbound.</div>`;
+    if (p) extra += fundHtml(p, "both directions");
+    const bp = LAST.best_pair;
+    if (bp && (tripKey(LAST.trips[bp.out]) !== tripKey(a) || tripKey(LAST.return.trips[bp.back]) !== tripKey(b)))
+      extra += `<div class="fund"><button type="button" class="linkbtn" id="bestpair" style="padding:0">Go back to the best combination (${money(bp.effective_usd)})</button></div>`;
+  } else {
+    head = `<b>Round trip</b><span class="breakdown">${LAST.trips.length && LAST.return.trips.length ? "Choose an outbound and a return trip." : "No trips found in one direction; try other dates or more self-transfers."}</span>`;
+  }
+  return `<div class="rt"><div class="rt-head">${head}</div>
+    <div class="rt-legs">${leg("out", a, "Outbound")}${leg("back", b, "Return")}</div>${extra}
+    <div class="fund">Booked as separate one-way tickets. A round-trip cash ticket on one airline is sometimes cheaper, so check the airline too.</div>
+  </div>${dirs}`;
+}
+
+async function pricePair() {
+  const a = pickedTrip("out"), b = pickedTrip("back");
+  if (!a || !b) return;
+  const key = tripKey(a) + "||" + tripKey(b);
+  if (key in PAIRS) return;
+  PAIRS[key] = null;
+  try {
+    const r = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ out: a, back: b, form: LAST_FORM }) });
+    const p = await r.json();
+    if (!r.ok) throw new Error(p.error);
+    PAIRS[key] = p;
+    if (pickedTrip("out") === a && pickedTrip("back") === b) render();
+  } catch (e) {
+    delete PAIRS[key];
+  }
+}
+
+function fundHtml(t, what) {
+  if (t.affordable === false)
+    return `<div class="fund" style="color:var(--warn)">Not enough points${what ? " for " + what : ""}: short ${Object.entries(t.shortfall).map(([p, n]) => num(n) + " " + esc(progName(p))).join(", ")}</div>`;
+  if (t.funding_plan.length)
+    return `<div class="fund">How to pay${what ? " for " + what : ""}: ` + t.funding_plan.map(s => s.use === s.into
+      ? `use ${num(s.points)} ${esc(progName(s.into))}`
+      : `transfer ${num(s.points)} ${esc(curName(s.use))} → ${esc(progName(s.into))}${s.bonus ? ` <span class="bonus">(+${s.bonus}% bonus: you get ${num(s.receives)})</span>` : ""}`).join("; ") + `</div>`;
+  return "";
 }
 
 function emptyMessage() {
@@ -594,25 +732,26 @@ function tripHtml(t) {
     }
   });
 
-  let fund = "";
-  if (t.affordable === false) {
-    fund = `<div class="fund" style="color:var(--warn)">Not enough points: short ${Object.entries(t.shortfall).map(([p, n]) => num(n) + " " + progName(p)).join(", ")}</div>`;
-  } else if (t.funding_plan.length) {
-    fund = `<div class="fund">How to pay: ` + t.funding_plan.map(s => s.use === s.into
-      ? `use ${num(s.points)} ${esc(progName(s.into))}`
-      : `transfer ${num(s.points)} ${esc(curName(s.use))} → ${esc(progName(s.into))}${s.bonus ? ` <span class="bonus">(+${s.bonus}% bonus: you get ${num(s.receives)})</span>` : ""}`).join("; ") + `</div>`;
+  const fund = fundHtml(t);
+  let pick = "", clash = "", chosen = false;
+  if (LAST.return) {
+    chosen = PICK && PICK[DIR] === tripKey(t);
+    pick = `<button type="button" class="pick ${chosen ? "on" : ""}" data-pick="${dirData().trips.indexOf(t)}">${chosen ? "✓ Chosen" : DIR === "out" ? "Choose outbound" : "Choose return"}</button>`;
+    const other = pickedTrip(DIR === "out" ? "back" : "out");
+    if (other && (DIR === "out" ? t.arrive > other.depart : t.depart < other.arrive))
+      clash = `<div class="clash">${DIR === "out" ? "Lands after your chosen return leaves." : "Leaves before your chosen outbound lands."}</div>`;
   }
 
-  return `<div class="trip">
+  return `<div class="trip ${chosen ? "chosen" : ""}">
     <div class="trip-head">
       <span class="price">${money(t.effective_usd)}</span>
       <span class="badge b-${t.payment_type}">${badge}</span>
       ${LAST_FORM && +LAST_FORM.flex_days ? `<span class="datechip">${fmtDay(t.depart)}</span>` : ""}
       ${t.affordable === false ? `<span class="badge b-short">Not enough points</span>` : ""}
       <span class="breakdown">${esc(parts.join(" + "))} · ${hm(t.travel_minutes)} · ${stops}</span>
-      <span class="route">${esc(route)}</span>
+      <span class="route">${esc(route)}</span>${pick}
     </div>
-    <div class="tickets">${body}</div>${pointsValueHtml(t)}${fund}
+    <div class="tickets">${body}</div>${pointsValueHtml(t)}${fund}${clash}
   </div>`;
 }
 
