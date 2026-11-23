@@ -67,12 +67,24 @@ Whatever isn't connected is filled with clearly labeled sample data.
 
 | Path | What it does |
 |---|---|
-| `engine/search.py` | Picks connection cities, asks each data source for flights, joins tickets with safe connection times, prices and ranks trips |
+| `app.py` | The web server: reads the search form, runs one search (or two for a round trip), and serves the page |
+| `engine/search.py` | Picks connection cities, asks each data source for flights, joins tickets with safe connection times, prices and ranks trips, and pairs outbound and return trips |
 | `engine/programs.py` | Airline programs, Chase / Capital One transfer partners, and the "can I pay for this with my balances?" check |
 | `engine/airports.py` | Airport list and the connection cities worth trying |
 | `providers/` | Data sources. `sample.py` is made-up data; real airline searchers go here |
-| `static/index.html` | The search page |
-| `tests/` | Run with `python -m unittest discover -s tests -t .` |
+| `engine/models.py` | The shared shapes: a flight, a ticket (`Offer`), a connection, a trip |
+| `static/` | The search page: `index.html` (layout), `app.css` (look), `app.js` (behavior) |
+| `tests/` | Engine, data source and web API tests |
+
+## Checking changes
+
+```
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests -t .
+ruff check .
+```
+
+GitHub runs both on every push (`.github/workflows/checks.yml`).
 
 ## Adding a real data source
 

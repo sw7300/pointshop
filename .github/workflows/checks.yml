@@ -1,0 +1,22 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pointhop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The tests use sample data and never reach the network, so only Flask is needed
+      # (the Google Flights package is optional at run time).
+      - run: pip install "flask>=3.0" "ruff>=0.6"
+      - run: python -m unittest discover -s tests -t . -v
+      - run: ruff check .

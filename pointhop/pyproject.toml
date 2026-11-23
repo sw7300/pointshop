@@ -1,0 +1,18 @@
+# Settings for the code checker (ruff). Run:  ruff check .
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "C4", "I", "RUF"]
+ignore = [
+    "E501",     # long lines: a few data tables and messages read better on one line
+    "E731",     # small named lambdas are fine
+    "E741",     # `l` for a leg is clear in context
+    "RUF001", "RUF002", "RUF003",  # ¢, →, × and en dashes are intended in text
+    "SIM108",   # if/else blocks are sometimes clearer than a ternary
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["engine", "providers", "app", "tests"]
+combine-as-imports = true
