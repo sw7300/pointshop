@@ -6,24 +6,44 @@ ratios from time to time, so check before you transfer.
 import math
 
 # Airline programs whose award seats the tool can price.
+# key: our name for the program; seats_aero: that program's code at seats.aero.
+def _p(short, name, cpp, url, seats_aero, unit="miles"):
+    return {"short": short, "name": name, "unit": unit, "default_cpp": cpp,
+            "book_url": url, "seats_aero": seats_aero}
+
+
 PROGRAMS = {
-    "united": {"short": "United", "name": "United MileagePlus", "unit": "miles", "default_cpp": 1.2,
-               "book_url": "https://www.united.com/en/us/book-flight/united-reservations"},
-    "delta": {"short": "Delta", "name": "Delta SkyMiles", "unit": "miles", "default_cpp": 1.1,
-              "book_url": "https://www.delta.com/flight-search/book-a-flight"},
-    "virgin": {"short": "Virgin Atlantic", "name": "Virgin Atlantic Flying Club", "unit": "points", "default_cpp": 1.3,
-               "book_url": "https://www.virginatlantic.com/en-US/flying-club/reward-flights"},
-    "flyingblue": {"short": "Flying Blue", "name": "Air France-KLM Flying Blue", "unit": "miles", "default_cpp": 1.2,
-                   "book_url": "https://wwws.airfrance.us/search/reward-flights"},
+    "united": _p("United", "United MileagePlus", 1.2, "https://www.united.com/en/us/book-flight/united-reservations", "united"),
+    "delta": _p("Delta", "Delta SkyMiles", 1.1, "https://www.delta.com/flight-search/book-a-flight", "delta"),
+    "virgin": _p("Virgin Atlantic", "Virgin Atlantic Flying Club", 1.3, "https://www.virginatlantic.com/en-US/flying-club/reward-flights", "virginatlantic", "points"),
+    "flyingblue": _p("Flying Blue", "Air France-KLM Flying Blue", 1.2, "https://wwws.airfrance.us/search/reward-flights", "flyingblue"),
+    "aeroplan": _p("Aeroplan", "Air Canada Aeroplan", 1.4, "https://www.aircanada.com/aeroplan/redeem", "aeroplan", "points"),
+    "singapore": _p("KrisFlyer", "Singapore Airlines KrisFlyer", 1.3, "https://www.singaporeair.com/en_UK/us/ppsclub-krisflyer/use-miles/redeem-flights/", "singapore"),
+    "jetblue": _p("JetBlue", "JetBlue TrueBlue", 1.3, "https://www.jetblue.com/booking/flights", "jetblue", "points"),
+    "lifemiles": _p("LifeMiles", "Avianca LifeMiles", 1.4, "https://www.lifemiles.com/fly/find", "lifemiles"),
+    "turkish": _p("Turkish", "Turkish Miles&Smiles", 1.3, "https://www.turkishairlines.com/en-int/miles-and-smiles/award-ticket/", "turkish"),
+    "etihad": _p("Etihad", "Etihad Guest", 1.2, "https://www.etihad.com/en/etihadguest/spend-miles", "etihad"),
+    "emirates": _p("Emirates", "Emirates Skywards", 1.1, "https://www.emirates.com/us/english/skywards/", "emirates"),
+    "qatar": _p("Qatar", "Qatar Airways Privilege Club", 1.3, "https://www.qatarairways.com/en/Privilege-Club/redeem-avios.html", "qatar", "Avios"),
+    "finnair": _p("Finnair", "Finnair Plus", 1.2, "https://www.finnair.com/en/finnair-plus/use-avios", "finnair", "Avios"),
+    "qantas": _p("Qantas", "Qantas Frequent Flyer", 1.2, "https://www.qantas.com/au/en/frequent-flyer/use-points/flights.html", "qantas", "points"),
+    "aeromexico": _p("Aeromexico", "Aeromexico Rewards", 1.0, "https://aeromexico.com/en-us/aeromexico-rewards", "aeromexico", "points"),
 }
+
+# seats.aero program code -> our program key
+SEATS_AERO_SOURCES = {v["seats_aero"]: k for k, v in PROGRAMS.items()}
 
 # Card currencies and the programs they move into: {currency: {program: ratio}}
 # ratio = airline miles received per 1 card point.
 TRANSFERS = {
     "chase": {"name": "Chase Ultimate Rewards",
-              "partners": {"united": 1.0, "flyingblue": 1.0, "virgin": 1.0}},
+              "partners": {"united": 1.0, "flyingblue": 1.0, "virgin": 1.0, "aeroplan": 1.0,
+                           "singapore": 1.0, "jetblue": 1.0}},
     "capitalone": {"name": "Capital One miles",
-                   "partners": {"flyingblue": 1.0, "virgin": 1.0}},
+                   "partners": {"flyingblue": 1.0, "virgin": 1.0, "aeroplan": 1.0, "singapore": 1.0,
+                                "lifemiles": 1.0, "turkish": 1.0, "etihad": 1.0, "qatar": 1.0,
+                                "finnair": 1.0, "qantas": 1.0, "aeromexico": 1.0,
+                                "emirates": 0.75, "jetblue": 0.6}},
 }
 
 

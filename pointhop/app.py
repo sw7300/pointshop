@@ -15,6 +15,7 @@ from engine.programs import PROGRAMS, TRANSFERS
 from engine.search import SearchParams, search
 from providers.googleflights import GoogleFlightsProvider, available as google_available
 from providers.sample import SampleProvider
+from providers.seatsaero import SeatsAeroProvider, key as seats_aero_key
 
 app = Flask(__name__, static_folder="static")
 
@@ -32,22 +33,32 @@ def require_password():
         return None
     return Response("Password required", 401, {"WWW-Authenticate": 'Basic realm="Pointhop"'})
 
-# Which data sources to use. Real airline searchers get added here as they're built.
+# Which data sources to use.
 #   google        real cash fares from Google Flights (needs the "flights" package)
-#   sample-awards made-up award prices, clearly labeled, until real airlines are connected
+#   seatsaero     real award prices from your seats.aero key (SEATS_AERO_KEY setting)
+#   sample-awards made-up award prices, clearly labeled
 #   sample        made-up cash and award prices
-# Default: google + sample-awards when Google Flights is available, otherwise sample.
+# Default: whichever real sources are set up, with sample data filling any gap.
 AVAILABLE = {
     "sample": lambda: SampleProvider(include_cash=True),
     "sample-awards": lambda: SampleProvider(include_cash=False),
+    "sample-cash": lambda: SampleProvider(include_awards=False),
     "google": GoogleFlightsProvider,
+    "seatsaero": SeatsAeroProvider,
 }
 
 
+def default_providers() -> str:
+    cash = google_available()
+    awards = bool(seats_aero_key())
+    if not cash and not awards:
+        return "sample"
+    return ",".join(["google" if cash else "sample-cash", "seatsaero" if awards else "sample-awards"])
+
+
 def active_providers():
-    default = "google,sample-awards" if google_available() else "sample"
-    names = os.environ.get("POINTHOP_PROVIDERS", default).split(",")
-    # New instances per search, so pacing and "blocked" state reset each time.
+    names = os.environ.get("POINTHOP_PROVIDERS", default_providers()).split(",")
+    # New instances per search, so caches, pacing and "blocked" state reset each time.
     return [AVAILABLE[n.strip()]() for n in names if n.strip() in AVAILABLE]
 
 

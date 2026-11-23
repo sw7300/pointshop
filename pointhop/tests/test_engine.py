@@ -106,3 +106,37 @@ class GoogleFlightsParsingTests(unittest.TestCase):
         o = offers[0]
         self.assertEqual(o.segments[0].flight_no, "6H 101")
         self.assertEqual((o.origin, o.destination, o.cash_usd, o.is_award), ("TLV", "ATH", 89.0, False))
+
+
+class SeatsAeroParsingTests(unittest.TestCase):
+    def avail(self, source, depart, arrive, duration, cabin="economy", miles=30000, taxes=5600, cur="USD"):
+        return {"ID": "a1", "Source": source, "Date": depart[:10], "AvailabilityTrips": [{
+            "ID": f"t-{source}-{depart}", "Cabin": cabin, "MileageCost": miles, "TotalTaxes": taxes,
+            "TaxesCurrency": cur, "RemainingSeats": 4, "TotalDuration": duration, "UpdatedAt": "2026-11-23T10:00:00Z",
+            "AvailabilitySegments": [{"FlightNumber": "UA91", "OriginAirport": "TLV", "DestinationAirport": "EWR",
+                                      "DepartsAt": depart, "ArrivesAt": arrive, "Order": 0}]}]}
+
+    def test_reads_trip_and_converts_taxes_from_cents(self):
+        from providers.seatsaero import to_offers
+        data = [self.avail("united", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735)]  # local times
+        [o] = to_offers(data, "economy", {DAY})
+        self.assertEqual((o.program, o.miles, o.cash_usd, o.seats_left), ("united", 30000, 56.0, 4))
+        self.assertEqual(o.segments[0].flight_no, "UA 91")
+        self.assertEqual(o.depart, datetime(2027, 3, 1, 0, 30))   # left as local time
+
+    def test_utc_times_are_moved_to_local(self):
+        from providers.seatsaero import to_offers
+        # 12h15m flight given in UTC: 22:30Z dep (00:30 TLV next day), 10:45Z arr (05:45 EWR)
+        data = [self.avail("united", "2027-02-28T22:30:00Z", "2027-03-01T10:45:00Z", 735)]
+        [o] = to_offers(data, "economy", {DAY})
+        self.assertEqual(o.depart, datetime(2027, 3, 1, 0, 30))
+        self.assertEqual(o.arrive, datetime(2027, 3, 1, 5, 45))
+
+    def test_skips_unknown_programs_wrong_cabin_and_converts_currency(self):
+        from providers.seatsaero import to_offers
+        data = [self.avail("american", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735),
+                self.avail("aeroplan", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735, cabin="business"),
+                self.avail("virginatlantic", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735, taxes=10000, cur="GBP")]
+        [o] = to_offers(data, "economy", {DAY})
+        self.assertEqual(o.program, "virgin")
+        self.assertAlmostEqual(o.cash_usd, 127.0)

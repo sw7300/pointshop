@@ -193,6 +193,11 @@ const progName = k => META.programs[k]?.name ?? k;
 const curName = k => META.programs[k]?.name ?? META.transfers[k]?.name ?? k;
 function fmtTime(iso) { return iso.slice(11, 16); }
 function fmtDay(iso) { return new Date(iso.slice(0, 10) + "T12:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); }
+function ago(iso) {
+  const h = (Date.now() - new Date(iso).getTime()) / 36e5;
+  if (!isFinite(h)) return "";
+  return "checked " + (h < 1 ? "under 1h" : h < 48 ? Math.round(h) + "h" : Math.round(h / 24) + " days") + " ago";
+}
 function hm(min) { const h = Math.floor(min / 60), m = min % 60; return (h ? h + "h " : "") + (m ? m + "m" : ""); }
 
 function render() {
@@ -225,7 +230,7 @@ function tripHtml(t) {
   let body = "";
   t.tickets.forEach((o, i) => {
     const pay = o.program
-      ? `${num(o.miles)} ${esc(META.programs[o.program]?.short ?? o.program)}<span>+ ${money(o.cash_usd)} taxes${o.seats_left ? " · " + o.seats_left + " left" : ""}${o.source.startsWith("Sample") ? ` · <b style="color:var(--cash)">sample price</b>` : ""}</span>`
+      ? `${num(o.miles)} ${esc(META.programs[o.program]?.short ?? o.program)}<span>+ ${money(o.cash_usd)} taxes${o.seats_left ? " · " + o.seats_left + " left" : ""}${o.source.startsWith("Sample") ? ` · <b style="color:var(--cash)">sample price</b>` : ""}${o.updated_at ? " · " + ago(o.updated_at) : ""}</span>`
       : `${money(o.cash_usd)} cash<span>${esc(o.source)}</span>`;
     const segs = o.segments.map(s => `<div class="seg"><code>${esc(s.flight_no)}</code>${esc(s.origin)} ${fmtTime(s.depart)} → ${esc(s.destination)} ${fmtTime(s.arrive)} <span style="color:var(--muted)">· ${fmtDay(s.depart)}</span></div>`).join("");
     body += `<div class="ticket"><div class="pay">${pay}</div><div>${segs}</div><a href="${esc(o.booking_url)}" target="_blank" rel="noopener">Book ↗</a></div>`;

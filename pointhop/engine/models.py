@@ -33,6 +33,7 @@ class Offer:
     source: str = ""                # which provider produced it
     booking_url: str = ""
     seats_left: Optional[int] = None
+    updated_at: Optional[str] = None  # when the price was last checked (cached sources)
 
     @property
     def is_award(self) -> bool:
@@ -98,6 +99,7 @@ class Trip:
                     "source": o.source,
                     "booking_url": o.booking_url,
                     "seats_left": o.seats_left,
+                    "updated_at": o.updated_at,
                 }
                 for o in self.tickets
             ],

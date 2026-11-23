@@ -44,6 +44,16 @@ On the free plan the app goes to sleep after 15 quiet minutes, so the first visi
 takes about a minute. Airline sites often block cloud servers, so real award searches may only
 work through Option A.
 
+## Real data sources
+
+- **Cash fares:** Google Flights, through the free `flights` package. Turns on automatically.
+- **Award prices:** seats.aero, with your own Pro API key (personal, non-commercial use, about
+  1,000 calls a day). Get the key at seats.aero/settings, then add it as a setting called
+  `SEATS_AERO_KEY` (on Render: your service → Environment). Never put the key in these files.
+  seats.aero prices are cached, so each result says how long ago it was checked.
+
+Whatever isn't connected is filled with clearly labeled sample data.
+
 ## What's here
 
 | Path | What it does |
