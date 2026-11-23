@@ -28,6 +28,17 @@ PROGRAMS = {
     "finnair": _p("Finnair", "Finnair Plus", 1.2, "https://www.finnair.com/en/finnair-plus/use-avios", "finnair", "Avios"),
     "qantas": _p("Qantas", "Qantas Frequent Flyer", 1.2, "https://www.qantas.com/au/en/frequent-flyer/use-points/flights.html", "qantas", "points"),
     "aeromexico": _p("Aeromexico", "Aeromexico Rewards", 1.0, "https://aeromexico.com/en-us/aeromexico-rewards", "aeromexico", "points"),
+    "copa": _p("Copa", "Copa ConnectMiles", 1.0, "https://www.copaair.com/en-us/connectmiles/", "copa"),
+    # Programs Chase and Capital One don't transfer to (shown so you see every option)
+    "american": _p("American", "American AAdvantage", 1.4, "https://www.aa.com/booking/find-flights", "american"),
+    "alaska": _p("Alaska", "Alaska Atmos Rewards", 1.4, "https://www.alaskaair.com/search", "alaska", "points"),
+    "lufthansa": _p("Lufthansa", "Lufthansa Miles & More", 1.1, "https://www.miles-and-more.com/", "lufthansa"),
+    "eurobonus": _p("EuroBonus", "SAS EuroBonus", 1.1, "https://www.flysas.com/en/eurobonus/", "eurobonus", "points"),
+    "velocity": _p("Velocity", "Virgin Australia Velocity", 1.0, "https://www.virginaustralia.com/au/en/velocity/", "velocity", "points"),
+    "smiles": _p("Smiles", "GOL Smiles", 0.8, "https://www.smiles.com.br/", "smiles"),
+    "azul": _p("Azul", "Azul Fidelidade", 0.8, "https://www.voeazul.com.br/", "azul", "points"),
+    "ethiopian": _p("Ethiopian", "Ethiopian ShebaMiles", 1.0, "https://www.ethiopianairlines.com/shebamiles", "ethiopian"),
+    "saudia": _p("Saudia", "Saudia AlFursan", 1.0, "https://www.saudia.com/alfursan", "saudia"),
 }
 
 # seats.aero program code -> our program key
@@ -43,7 +54,7 @@ TRANSFERS = {
                    "partners": {"flyingblue": 1.0, "virgin": 1.0, "aeroplan": 1.0, "singapore": 1.0,
                                 "lifemiles": 1.0, "turkish": 1.0, "etihad": 1.0, "qatar": 1.0,
                                 "finnair": 1.0, "qantas": 1.0, "aeromexico": 1.0,
-                                "emirates": 0.75, "jetblue": 0.6}},
+                                "emirates": 0.75, "jetblue": 0.6, "copa": 0.75}},
 }
 
 

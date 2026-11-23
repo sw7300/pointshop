@@ -132,14 +132,20 @@ class SeatsAeroParsingTests(unittest.TestCase):
         self.assertEqual(o.depart, datetime(2027, 3, 1, 0, 30))
         self.assertEqual(o.arrive, datetime(2027, 3, 1, 5, 45))
 
-    def test_skips_unknown_programs_wrong_cabin_and_converts_currency(self):
+    def test_keeps_every_program_skips_wrong_cabin_and_converts_currency(self):
         from providers.seatsaero import to_offers
         data = [self.avail("american", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735),
                 self.avail("aeroplan", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735, cabin="business"),
-                self.avail("virginatlantic", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735, taxes=10000, cur="GBP")]
-        [o] = to_offers(data, "economy", {DAY})
-        self.assertEqual(o.program, "virgin")
-        self.assertAlmostEqual(o.cash_usd, 127.0)
+                self.avail("virginatlantic", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735, taxes=10000, cur="GBP"),
+                self.avail("newprogram", "2027-03-01T00:30:00Z", "2027-03-01T05:45:00Z", 735)]
+        offers = {o.program: o for o in to_offers(data, "economy", {DAY})}
+        self.assertEqual(sorted(offers), ["american", "newprogram", "virgin"])
+        self.assertAlmostEqual(offers["virgin"].cash_usd, 127.0)
+
+    def test_programs_without_a_transfer_path_are_flagged_when_balances_given(self):
+        ok, _, short = plan_funding({"american": 30000}, {"chase": 100000})
+        self.assertFalse(ok)
+        self.assertEqual(short, {"american": 30000})
 
 
 class CashFallbackTests(unittest.TestCase):
@@ -187,7 +193,7 @@ class SeatsAeroNotesTests(unittest.TestCase):
             {"Source": "delta", "AvailabilityTrips": [{"ID": "x", "Cabin": "business", "MileageCost": 90000}]}]}
         self.assertEqual(p.search("TLV", "JFK", date(2030, 3, 1), "economy"), [])
         note = p.notes[0]
-        for text in ["3 award listings", "1 in programs you can't use", "1 without flight times", "1 trips in a different cabin", "0 usable"]:
+        for text in ["3 award listings", "2 without flight details", "1 trips in a different cabin", "0 usable"]:
             self.assertIn(text, note)
 
 
@@ -221,3 +227,17 @@ class CityCodeTests(unittest.TestCase):
         hubs = pick_hubs("TLV", "NYC", max_hubs=40)
         self.assertNotIn("JFK", hubs)
         self.assertNotIn("EWR", hubs)
+
+
+class SeatsAeroTripLevelTests(unittest.TestCase):
+    def test_uses_trip_level_times_when_segments_missing(self):
+        from providers.seatsaero import to_offers
+        data = [{"Source": "delta", "Route": {"OriginAirport": "TLV", "DestinationAirport": "JFK"},
+                 "AvailabilityTrips": [{"ID": "t1", "Cabin": "economy", "MileageCost": 45000, "TotalTaxes": 8900,
+                                        "TaxesCurrency": "USD", "TotalDuration": 710, "Stops": 0, "Carriers": "DL",
+                                        "FlightNumbers": "DL235", "DepartsAt": "2027-03-01T00:05:00Z",
+                                        "ArrivesAt": "2027-03-01T04:55:00Z", "AvailabilitySegments": None}]}]
+        stats = {}
+        [o] = to_offers(data, "economy", {DAY}, stats)
+        self.assertEqual((o.origin, o.destination, o.program, o.miles, o.cash_usd), ("TLV", "JFK", "delta", 45000, 89.0))
+        self.assertEqual((o.segments[0].flight_no, o.depart.hour), ("DL 235", 0))

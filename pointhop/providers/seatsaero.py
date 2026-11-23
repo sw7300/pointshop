@@ -60,6 +60,25 @@ def _to_local(t: datetime, airport: str, utc: bool) -> datetime:
     return t
 
 
+def _flight_no(raw: str) -> str:
+    """'UA90' -> 'UA 90'; 'UA90, LH400' -> 'UA 90, LH 400'."""
+    parts = [p.replace(" ", "") for p in str(raw).split(",") if p.strip()]
+    return ", ".join(p[:2] + " " + p[2:] for p in parts) or "?"
+
+
+def _segments_from_trip(trip: dict, avail: dict) -> list[dict]:
+    """Build one segment for the whole trip from trip-level fields."""
+    route = avail.get("Route") or {}
+    origin = trip.get("OriginAirport") or route.get("OriginAirport")
+    dest = trip.get("DestinationAirport") or route.get("DestinationAirport")
+    if not (origin and dest and trip.get("DepartsAt") and trip.get("ArrivesAt")):
+        return []
+    return [{"OriginAirport": origin, "DestinationAirport": dest,
+             "DepartsAt": trip["DepartsAt"], "ArrivesAt": trip["ArrivesAt"],
+             "FlightNumber": trip.get("FlightNumbers") or "",
+             "Carrier": (trip.get("Carriers") or "").split(",")[0].strip()}]
+
+
 def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict | None = None) -> list[Offer]:
     """Turn seats.aero search results (with include_trips) into Offers.
     `stats` (optional) counts where results drop out, to explain empty searches."""
@@ -68,30 +87,38 @@ def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict 
     offers, seen = [], set()
     for avail in data or []:
         bump("listings")
-        program = SEATS_AERO_SOURCES.get(avail.get("Source", ""))
-        if not program:
-            bump("other_programs")
-            continue  # a program you can't earn or transfer into
+        source = avail.get("Source", "")
+        if not source:
+            continue
+        # Every program is shown; ones we don't know yet keep seats.aero's name.
+        program = SEATS_AERO_SOURCES.get(source, source)
         trips = avail.get("AvailabilityTrips") or []
         if not trips:
-            bump("no_flight_details")
+            bump("no_trips")
         for trip in trips:
             bump("trips")
             if (trip.get("Cabin") or "").lower() != cabin or not trip.get("MileageCost"):
                 bump("other_cabin")
                 continue
-            segs_raw = sorted(trip.get("AvailabilitySegments") or [], key=lambda s: s.get("Order", 0))
-            if not segs_raw or trip.get("ID") in seen:
+            if trip.get("ID") in seen:
                 continue
             seen.add(trip.get("ID"))
+            segs_raw = sorted(trip.get("AvailabilitySegments") or [], key=lambda s: s.get("Order", 0))
+            if not segs_raw:
+                # Search results often leave out the flight-by-flight list; the trip
+                # itself still has its times and flight numbers, and the listing has the route.
+                segs_raw = _segments_from_trip(trip, avail)
+                if not segs_raw:
+                    bump("no_flight_details")
+                    continue
             local = _local_times(segs_raw, trip.get("TotalDuration"))
             segs = tuple(
                 Segment(
-                    flight_no=s.get("FlightNumber", "").replace(" ", "")[:2] + " " + s.get("FlightNumber", "").replace(" ", "")[2:],
+                    flight_no=_flight_no(s.get("FlightNumber", "")),
                     origin=s["OriginAirport"], destination=s["DestinationAirport"],
                     depart=_to_local(_parse_time(s["DepartsAt"]), s["OriginAirport"], not local),
                     arrive=_to_local(_parse_time(s["ArrivesAt"]), s["DestinationAirport"], not local),
-                    carrier=s.get("FlightNumber", "")[:2],
+                    carrier=s.get("Carrier") or s.get("FlightNumber", "")[:2],
                 )
                 for s in segs_raw
             )
@@ -102,7 +129,7 @@ def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict 
             offers.append(Offer(
                 segments=segs, cabin=cabin, cash_usd=round(taxes, 2), program=program,
                 miles=int(trip["MileageCost"]), source="seats.aero",
-                booking_url=PROGRAMS[program]["book_url"], seats_left=trip.get("RemainingSeats") or None,
+                booking_url=PROGRAMS.get(program, {}).get("book_url", "https://seats.aero/"), seats_left=trip.get("RemainingSeats") or None,
                 updated_at=trip.get("UpdatedAt") or avail.get("UpdatedAt"),
             ))
     return offers
@@ -128,8 +155,8 @@ class SeatsAeroProvider:
         parts = [f"seats.aero: {self.calls} route lookups returned {s.get('listings', 0)} award listings"]
         if s.get("listings"):
             detail = []
-            for k, label in [("other_programs", "in programs you can't use"),
-                             ("no_flight_details", "without flight times"),
+            for k, label in [("no_trips", "without flight details"),
+                             ("no_flight_details", "trips without flight times"),
                              ("other_cabin", "trips in a different cabin"),
                              ("other_dates", "trips on other dates")]:
                 if s.get(k):
