@@ -241,3 +241,30 @@ class SeatsAeroTripLevelTests(unittest.TestCase):
         [o] = to_offers(data, "economy", {DAY}, stats)
         self.assertEqual((o.origin, o.destination, o.program, o.miles, o.cash_usd), ("TLV", "JFK", "delta", 45000, 89.0))
         self.assertEqual((o.segments[0].flight_no, o.depart.hour), ("DL 235", 0))
+
+
+class StopsTests(unittest.TestCase):
+    def test_tickets_with_more_than_one_stop_are_left_out(self):
+        def multi(stops, price):
+            segs, t = [], datetime(2027, 3, 1, 6, 0)
+            path = ["TLV"] + ["ATH", "FCO", "LIS"][:stops] + ["EWR"]
+            for a, b in zip(path, path[1:]):
+                segs.append(Segment(f"XX {len(segs)}", a, b, t, t + timedelta(hours=2), "XX"))
+                t += timedelta(hours=3)
+            return Offer(segments=tuple(segs), cabin="economy", cash_usd=price, source="t")
+        from datetime import timedelta
+        offers = [multi(0, 900), multi(1, 600), multi(2, 300)]
+        r = search(SearchParams("TLV", "EWR", DAY, max_tickets=1), [FakeProvider(offers)])
+        self.assertEqual(sorted(t["cash_usd"] for t in r["trips_by_type"]["all"]), [600, 900])
+        r = search(SearchParams("TLV", "EWR", DAY, max_tickets=1, max_stops_per_ticket=0), [FakeProvider(offers)])
+        self.assertEqual([t["cash_usd"] for t in r["trips_by_type"]["all"]], [900])
+
+    def test_seats_aero_trip_level_stops_count(self):
+        from providers.seatsaero import to_offers
+        data = [{"Source": "united", "Route": {"OriginAirport": "TLV", "DestinationAirport": "JFK"},
+                 "AvailabilityTrips": [{"ID": "t2", "Cabin": "economy", "MileageCost": 40000, "TotalTaxes": 5600,
+                                        "TaxesCurrency": "USD", "TotalDuration": 1000, "Stops": 2,
+                                        "FlightNumbers": "UA1, UA2, UA3", "DepartsAt": "2027-03-01T06:00:00Z",
+                                        "ArrivesAt": "2027-03-01T18:40:00Z"}]}]
+        [o] = to_offers(data, "economy", {DAY})
+        self.assertEqual(o.stops, 2)

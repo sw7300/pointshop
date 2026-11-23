@@ -126,8 +126,10 @@ def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict 
                 bump("other_dates")
                 continue
             taxes = (trip.get("TotalTaxes") or 0) / 100 * TO_USD.get((trip.get("TaxesCurrency") or "").upper(), 1.0)
+            stops = trip.get("Stops")
             offers.append(Offer(
                 segments=segs, cabin=cabin, cash_usd=round(taxes, 2), program=program,
+                stops_override=int(stops) if isinstance(stops, int) and len(segs) == 1 else None,
                 miles=int(trip["MileageCost"]), source="seats.aero",
                 booking_url=PROGRAMS.get(program, {}).get("book_url", "https://seats.aero/"), seats_left=trip.get("RemainingSeats") or None,
                 updated_at=trip.get("UpdatedAt") or avail.get("UpdatedAt"),

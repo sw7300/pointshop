@@ -34,6 +34,13 @@ class Offer:
     booking_url: str = ""
     seats_left: Optional[int] = None
     updated_at: Optional[str] = None  # when the price was last checked (cached sources)
+    stops_override: Optional[int] = None  # when segments don't list every stop
+
+    @property
+    def stops(self) -> int:
+        if self.stops_override is not None:
+            return self.stops_override
+        return len(self.segments) - 1
 
     @property
     def is_award(self) -> bool:
@@ -100,6 +107,7 @@ class Trip:
                     "booking_url": o.booking_url,
                     "seats_left": o.seats_left,
                     "updated_at": o.updated_at,
+                    "stops": o.stops,
                 }
                 for o in self.tickets
             ],

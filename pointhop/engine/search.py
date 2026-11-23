@@ -22,6 +22,7 @@ class SearchParams:
     max_tickets: int = 2                 # 1 = direct tickets only, 2 = one self-transfer, 3 = two
     min_connection_min: int = 180        # separate tickets need time to re-check bags
     max_layover_hours: int = 24
+    max_stops_per_ticket: int = 1        # a ticket with more stops than this is left out
     hubs: list[str] | None = None        # None = choose automatically
     max_hubs: int = 8
     cpp: dict[str, float] = field(default_factory=dict)       # cents per point, by program
@@ -141,6 +142,7 @@ def search(p: SearchParams, providers) -> dict:
         for extra in range(0, leg_index + 1):
             out += cache.get(o, d, p.depart_date + timedelta(days=extra), p.cabin)
         # Keep the cheapest few per leg so the combinations stay manageable.
+        out = [x for x in out if x.stops <= p.max_stops_per_ticket]
         out.sort(key=lambda x: offer_value(x, p.cpp))
         return out[:40]
 

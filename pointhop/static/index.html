@@ -116,6 +116,13 @@
           <label>Min. hours between tickets <input name="min_connection_hours" type="number" step="0.5" min="1" value="3"></label>
           <label>Max. layover hours <input name="max_layover_hours" type="number" min="2" max="48" value="24"></label>
         </div>
+        <label>Stops allowed on each ticket
+          <select name="max_stops_per_ticket">
+            <option value="0">Nonstop flights only</option>
+            <option value="1" selected>Up to 1 stop</option>
+            <option value="2">Up to 2 stops</option>
+          </select>
+        </label>
         <label>Connection cities (blank = choose automatically) <input name="hubs" placeholder="e.g. ATH, LHR, EWR"></label>
       </div>
     </div>
@@ -237,7 +244,9 @@ function tripHtml(t) {
       ? `${num(o.miles)} ${esc(META.programs[o.program]?.short ?? o.program)}<span>+ ${money(o.cash_usd)} taxes${o.seats_left ? " · " + o.seats_left + " left" : ""}${o.source.startsWith("Sample") ? ` · <b style="color:var(--cash)">sample price</b>` : ""}${o.updated_at ? " · " + ago(o.updated_at) : ""}</span>`
       : `${money(o.cash_usd)} cash<span>${esc(o.source)}</span>`;
     const segs = o.segments.map(s => `<div class="seg"><code>${esc(s.flight_no)}</code>${esc(s.origin)} ${fmtTime(s.depart)} → ${esc(s.destination)} ${fmtTime(s.arrive)} <span style="color:var(--muted)">· ${fmtDay(s.depart)}</span></div>`).join("");
-    body += `<div class="ticket"><div class="pay">${pay}</div><div>${segs}</div><a href="${esc(o.booking_url)}" target="_blank" rel="noopener">Book ↗</a></div>`;
+    const hidden = o.stops - (o.segments.length - 1);
+    const stopNote = hidden > 0 ? `<div class="seg" style="color:var(--muted)">${o.stops} stop${o.stops > 1 ? "s" : ""} on this ticket</div>` : "";
+    body += `<div class="ticket"><div class="pay">${pay}</div><div>${segs}${stopNote}</div><a href="${esc(o.booking_url)}" target="_blank" rel="noopener">Book ↗</a></div>`;
     const l = t.layovers[i];
     if (l) {
       const extra = l.warnings.slice(1).map(w => `<div class="w">${esc(w)}</div>`).join("");

@@ -95,6 +95,7 @@ def api_search():
             max_tickets=max(1, min(3, int(b.get("max_tickets", 2)))),
             min_connection_min=int(float(b.get("min_connection_hours", 3)) * 60),
             max_layover_hours=int(b.get("max_layover_hours", 24)),
+            max_stops_per_ticket=max(0, min(3, int(b.get("max_stops_per_ticket", 1)))),
             hubs=[h.strip().upper() for h in b.get("hubs", []) if h.strip()] or None,
             cpp={k: float(v) for k, v in (b.get("cpp") or {}).items() if v not in ("", None)},
             balances={k: int(v) for k, v in (b.get("balances") or {}).items() if v not in ("", None, 0)},
