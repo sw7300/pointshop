@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
 
-from engine.airports import AIRPORTS
+from engine.airports import AIRPORTS, airports_in
 from engine.models import Offer, Segment
 from engine.programs import PROGRAMS, SEATS_AERO_SOURCES
 from providers.base import Blocked
@@ -170,7 +170,8 @@ class SeatsAeroProvider:
                 first = max(day - timedelta(days=1), date.today())
                 days = {first + timedelta(days=i) for i in range(4)} | {day}
                 params = {
-                    "origin_airport": origin, "destination_airport": destination,
+                    "origin_airport": ",".join(airports_in(origin)),
+                    "destination_airport": ",".join(airports_in(destination)),
                     "start_date": min(days).isoformat(), "end_date": max(days).isoformat(),
                     "cabins": cabin, "include_trips": "true", "take": 500,
                 }

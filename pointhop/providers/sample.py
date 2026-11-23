@@ -10,7 +10,7 @@ import random
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
-from engine.airports import AIRPORTS, distance_km
+from engine.airports import AIRPORTS, airports_in, distance_km
 from engine.models import Offer, Segment
 from engine.programs import PROGRAMS
 
@@ -71,6 +71,13 @@ class SampleProvider:
             self.name = "Sample cash prices"
 
     def search(self, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
+        out = []
+        for o in airports_in(origin):
+            for d in airports_in(destination):
+                out += self._search_pair(o, d, day, cabin)
+        return out
+
+    def _search_pair(self, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
         if origin not in AIRPORTS or destination not in AIRPORTS or origin == destination:
             return []
         km = distance_km(origin, destination)

@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from .airports import pick_hubs, distance_km, AIRPORTS
+from .airports import pick_hubs, distance_km, known, AIRPORTS
 from .models import Layover, Offer, Trip
 from .programs import PROGRAMS, plan_funding
 
@@ -73,6 +73,8 @@ def offer_value(o: Offer, cpp: dict[str, float]) -> float:
 
 
 def _layover(a: Offer, b: Offer, p: SearchParams) -> Layover | None:
+    if a.destination != b.origin:
+        return None  # arriving and leaving from different airports in one city isn't supported yet
     minutes = int((b.depart - a.arrive).total_seconds() // 60)
     if minutes < p.min_connection_min or minutes > p.max_layover_hours * 60:
         return None
@@ -90,10 +92,10 @@ def _paths(p: SearchParams) -> list[list[str]]:
     hubs = p.hubs if p.hubs else pick_hubs(p.origin, p.destination, p.max_hubs)
     if p.max_tickets >= 2:
         paths += [[p.origin, h, p.destination] for h in hubs]
-    if p.max_tickets >= 3 and p.origin in AIRPORTS and p.destination in AIRPORTS:
-        known = [h for h in hubs if h in AIRPORTS]
+    if p.max_tickets >= 3 and known(p.origin) and known(p.destination):
+        usable = [h for h in hubs if h in AIRPORTS]
         direct = distance_km(p.origin, p.destination) or 1
-        for h1, h2 in itertools.permutations(known, 2):
+        for h1, h2 in itertools.permutations(usable, 2):
             # Keep only paths that keep moving toward the destination.
             if distance_km(p.origin, h1) >= distance_km(p.origin, h2):
                 continue

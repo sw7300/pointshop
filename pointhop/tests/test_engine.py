@@ -189,3 +189,35 @@ class SeatsAeroNotesTests(unittest.TestCase):
         note = p.notes[0]
         for text in ["3 award listings", "1 in programs you can't use", "1 without flight times", "1 trips in a different cabin", "0 usable"]:
             self.assertIn(text, note)
+
+
+class CityCodeTests(unittest.TestCase):
+    def test_nyc_finds_flights_into_any_new_york_airport(self):
+        offers = [
+            offer("TLV", "JFK", "2027-03-01T10:00", "2027-03-01T15:00", 900),
+            offer("TLV", "EWR", "2027-03-01T11:00", "2027-03-01T16:00", 700),
+            offer("TLV", "ATH", "2027-03-01T08:00", "2027-03-01T10:00", 60),
+            offer("ATH", "LGA", "2027-03-01T15:00", "2027-03-01T19:00", 300),
+        ]
+
+        class CityAware(FakeProvider):
+            def search(self, o, d, day, cabin):
+                from engine.airports import airports_in
+                return [x for x in self.offers if x.origin in airports_in(o)
+                        and x.destination in airports_in(d) and x.depart.date() == day]
+
+        r = search(SearchParams("TLV", "NYC", DAY, hubs=["ATH"]), [CityAware(offers)])
+        ends = sorted(t["tickets"][-1]["segments"][-1]["destination"] for t in r["trips_by_type"]["all"])
+        self.assertEqual(ends, ["EWR", "JFK", "LGA"])
+
+    def test_no_airport_change_inside_a_self_transfer(self):
+        from engine.search import _layover
+        a = offer("TLV", "SAW", "2027-03-01T08:00", "2027-03-01T10:00", 60)
+        b = offer("IST", "JFK", "2027-03-01T15:00", "2027-03-01T19:00", 300)
+        self.assertIsNone(_layover(a, b, SearchParams("TLV", "JFK", DAY)))
+
+    def test_hubs_skip_airports_in_the_destination_city(self):
+        from engine.airports import pick_hubs
+        hubs = pick_hubs("TLV", "NYC", max_hubs=40)
+        self.assertNotIn("JFK", hubs)
+        self.assertNotIn("EWR", hubs)

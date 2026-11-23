@@ -10,7 +10,7 @@ from datetime import date
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from engine.airports import AIRPORTS, DEFAULT_HUBS
+from engine.airports import AIRPORTS, DEFAULT_HUBS, METROS
 from engine.programs import PROGRAMS, TRANSFERS
 from engine.search import SearchParams, search
 from providers.cash import CashProvider, configured as cash_configured
@@ -74,7 +74,8 @@ def meta():
     return jsonify({
         "programs": PROGRAMS,
         "transfers": TRANSFERS,
-        "airports": {k: v[0] for k, v in sorted(AIRPORTS.items())},
+        "airports": {**{k: v[0] for k, v in sorted(METROS.items())},
+                     **{k: v[0] for k, v in sorted(AIRPORTS.items()) if k not in METROS}},
         "default_hubs": DEFAULT_HUBS,
         "providers": [p.name for p in active_providers()],
     })

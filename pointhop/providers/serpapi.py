@@ -15,6 +15,7 @@ import urllib.request
 from datetime import date, datetime
 from urllib.parse import quote
 
+from engine.airports import airports_in
 from engine.models import Offer, Segment
 from providers.base import Blocked
 
@@ -65,7 +66,8 @@ class SerpApiProvider:
     def search(self, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
         if self.blocked:
             raise Blocked(self.blocked)
-        params = {"engine": "google_flights", "departure_id": origin, "arrival_id": destination,
+        params = {"engine": "google_flights", "departure_id": ",".join(airports_in(origin)),
+                  "arrival_id": ",".join(airports_in(destination)),
                   "outbound_date": day.isoformat(), "type": 2, "travel_class": CLASS.get(cabin, 1),
                   "currency": "USD", "hl": "en", "gl": "us", "api_key": self.key}
         try:

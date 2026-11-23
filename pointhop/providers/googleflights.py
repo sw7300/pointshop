@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from urllib.parse import quote
 
+from engine.airports import airports_in
 from engine.models import Offer, Segment
 from providers.base import Blocked, Polite
 
@@ -73,15 +74,15 @@ class GoogleFlightsProvider:
                                 PassengerInfo, SeatType, SortBy)
         from fli.search import SearchFlights
 
-        try:
-            dep, arr = Airport[origin], Airport[destination]
-        except KeyError:
-            return []  # airport Fli doesn't know
+        dep = [[Airport[a], 0] for a in airports_in(origin) if a in Airport.__members__]
+        arr = [[Airport[a], 0] for a in airports_in(destination) if a in Airport.__members__]
+        if not dep or not arr:
+            return []  # airports Fli doesn't know
 
         self.pace.wait()
         filters = FlightSearchFilters(
             passenger_info=PassengerInfo(adults=1),
-            flight_segments=[FlightSegment(departure_airport=[[dep, 0]], arrival_airport=[[arr, 0]],
+            flight_segments=[FlightSegment(departure_airport=dep, arrival_airport=arr,
                                            travel_date=day.isoformat())],
             seat_type=getattr(SeatType, SEAT.get(cabin, "ECONOMY")),
             stops=MaxStops.ANY,

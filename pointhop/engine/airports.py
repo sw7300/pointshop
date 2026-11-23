@@ -56,7 +56,68 @@ AIRPORTS = {
     "LAX": ("Los Angeles", 33.94, -118.41, -8),
     "SFO": ("San Francisco", 37.62, -122.38, -8),
     "SEA": ("Seattle", 47.45, -122.31, -8),
+    # Extra airports in multi-airport cities
+    "LGA": ("New York LaGuardia", 40.78, -73.87, -5),
+    "HPN": ("White Plains", 41.07, -73.71, -5),
+    "ISP": ("Long Island Islip", 40.80, -73.10, -5),
+    "LGW": ("London Gatwick", 51.15, -0.19, 0),
+    "STN": ("London Stansted", 51.89, 0.24, 0),
+    "LTN": ("London Luton", 51.87, -0.37, 0),
+    "LCY": ("London City", 51.50, 0.05, 0),
+    "ORY": ("Paris Orly", 48.73, 2.36, 1),
+    "BVA": ("Paris Beauvais", 49.45, 2.11, 1),
+    "LIN": ("Milan Linate", 45.45, 9.28, 1),
+    "BGY": ("Milan Bergamo", 45.67, 9.70, 1),
+    "CIA": ("Rome Ciampino", 41.80, 12.59, 1),
+    "SAW": ("Istanbul Sabiha", 40.90, 29.31, 3),
+    "DCA": ("Washington National", 38.85, -77.04, -5),
+    "BWI": ("Baltimore", 39.18, -76.67, -5),
+    "MDW": ("Chicago Midway", 41.79, -87.75, -6),
+    "HND": ("Tokyo Haneda", 35.55, 139.78, 9),
+    "GMP": ("Seoul Gimpo", 37.56, 126.80, 9),
+    "SHJ": ("Sharjah", 25.33, 55.52, 4),
+    "DWC": ("Dubai World Central", 24.90, 55.16, 4),
+    "BER": ("Berlin", 52.37, 13.50, 1),
+    "VKO": ("Moscow Vnukovo", 55.60, 37.27, 3),
+    "SVO": ("Moscow Sheremetyevo", 55.97, 37.41, 3),
 }
+
+# City codes that search every airport in that city at once.
+# The first airport is used for distances.
+METROS = {
+    "NYC": ("New York (all airports)", ["JFK", "EWR", "LGA", "HPN", "ISP"]),
+    "LON": ("London (all airports)", ["LHR", "LGW", "STN", "LTN", "LCY"]),
+    "PAR": ("Paris (all airports)", ["CDG", "ORY", "BVA"]),
+    "MIL": ("Milan (all airports)", ["MXP", "LIN", "BGY"]),
+    "ROM": ("Rome (all airports)", ["FCO", "CIA"]),
+    "IST": ("Istanbul (all airports)", ["IST", "SAW"]),
+    "WAS": ("Washington (all airports)", ["IAD", "DCA", "BWI"]),
+    "CHI": ("Chicago (all airports)", ["ORD", "MDW"]),
+    "TYO": ("Tokyo (all airports)", ["NRT", "HND"]),
+    "SEL": ("Seoul (all airports)", ["ICN", "GMP"]),
+    "DXB": ("Dubai (all airports)", ["DXB", "DWC", "SHJ"]),
+    "MOW": ("Moscow (all airports)", ["SVO", "VKO"]),
+}
+
+
+def airports_in(code: str) -> list[str]:
+    """The airports a code stands for: a city code's airports, or the airport itself."""
+    code = code.upper()
+    if code in METROS:
+        return list(METROS[code][1])
+    return [code]
+
+
+def primary(code: str) -> str:
+    return airports_in(code)[0]
+
+
+def known(code: str) -> bool:
+    return primary(code) in AIRPORTS
+
+
+def same_place(airport: str, code: str) -> bool:
+    return airport in airports_in(code)
 
 # Hubs worth trying as self-transfer points (big airports with lots of cheap
 # and award-friendly departures).
@@ -69,8 +130,8 @@ DEFAULT_HUBS = [
 
 
 def distance_km(a: str, b: str) -> float:
-    _, lat1, lon1, _ = AIRPORTS[a]
-    _, lat2, lon2, _ = AIRPORTS[b]
+    _, lat1, lon1, _ = AIRPORTS[primary(a)]
+    _, lat2, lon2, _ = AIRPORTS[primary(b)]
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dp, dl = p2 - p1, math.radians(lon2 - lon1)
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
@@ -80,12 +141,12 @@ def distance_km(a: str, b: str) -> float:
 def pick_hubs(origin: str, destination: str, max_hubs: int = 8, max_detour: float = 1.35,
               candidates: list[str] | None = None) -> list[str]:
     """Connection cities that don't add too much distance, best first."""
-    if origin not in AIRPORTS or destination not in AIRPORTS:
+    if not known(origin) or not known(destination):
         return []
     direct = distance_km(origin, destination) or 1
     scored = []
     for h in candidates or DEFAULT_HUBS:
-        if h in (origin, destination) or h not in AIRPORTS:
+        if same_place(h, origin) or same_place(h, destination) or h not in AIRPORTS:
             continue
         detour = (distance_km(origin, h) + distance_km(h, destination)) / direct
         # Skip hubs that are basically on top of either end.
