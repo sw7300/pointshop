@@ -368,3 +368,24 @@ class FlexibleDateTests(unittest.TestCase):
         for i in range(-7, 10):
             prov.search("TLV", "LHR", start + timedelta(days=i), "economy")
         self.assertEqual(len(calls), 1)
+
+
+class CashLimitSettingTests(unittest.TestCase):
+    def test_page_setting_sets_the_limit(self):
+        import app
+        from unittest import mock
+        seen = {}
+
+        class FakeCash:
+            name = "Google Flights"
+            def __init__(self):
+                self.limit = 40
+                self.notes = []
+            def search(self, *a):
+                seen["limit"] = self.limit
+                return []
+
+        with mock.patch.dict(app.AVAILABLE, {"google": FakeCash}), mock.patch.dict("os.environ", {"POINTHOP_PROVIDERS": "google"}):
+            app.app.test_client().post("/api/search", json={"origin": "TLV", "destination": "ATH", "date": "2030-01-10",
+                                                            "max_tickets": 1, "max_cash_lookups": "15"})
+        self.assertEqual(seen["limit"], 15)

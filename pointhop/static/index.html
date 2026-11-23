@@ -183,6 +183,23 @@
         <label>Connection cities <input name="hubs" placeholder="Automatic"></label>
       </div>
     </div>
+
+    <div class="sec">
+      <h3>Cash price lookups</h3>
+      <p class="hint">Cash prices come from SerpApi, whose free plan has 250 searches a month. This is the most one Pointhop search may use (repeats within 6 hours are free). Higher gives fuller cash prices on wide or flexible searches; lower makes your free searches last longer.</p>
+      <div class="inline">
+        <label>Per search
+          <select name="max_cash_lookups">
+            <option value="15">15 (lasts longest)</option>
+            <option value="25">25</option>
+            <option value="40" selected>40</option>
+            <option value="60">60</option>
+            <option value="100">100</option>
+            <option value="250">No limit</option>
+          </select>
+        </label>
+      </div>
+    </div>
   </details>
 
   <div id="out"></div>

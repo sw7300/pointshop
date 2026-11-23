@@ -15,6 +15,7 @@ from engine.programs import HIDDEN_BY_DEFAULT, PROGRAMS, TRANSFERS
 from engine.search import SearchParams, search
 from providers.cash import CashProvider, configured as cash_configured
 from providers.googleflights import GoogleFlightsProvider
+from providers.serpapi import key as serpapi_key
 from providers.sample import SampleProvider
 from providers.seatsaero import SeatsAeroProvider, key as seats_aero_key, refresh as seats_aero_refresh
 
@@ -75,6 +76,7 @@ def meta():
         "programs": PROGRAMS,
         "transfers": TRANSFERS,
         "hidden_by_default": HIDDEN_BY_DEFAULT,
+        "cash_via_serpapi": bool(serpapi_key()),
         "airports": {**{k: v[0] for k, v in sorted(METROS.items())},
                      **{k: v[0] for k, v in sorted(AIRPORTS.items()) if k not in METROS}},
         "default_hubs": DEFAULT_HUBS,
@@ -108,10 +110,18 @@ def api_search():
     if origin == destination:
         return jsonify({"error": "Origin and destination are the same."}), 400
 
-    result = search(params, active_providers())
+    providers = active_providers()
+    try:
+        limit = int(b.get("max_cash_lookups") or 0)
+    except ValueError:
+        limit = 0
+    for prov in providers:
+        if limit and hasattr(prov, "limit"):
+            prov.limit = max(5, min(250, limit))
+    result = search(params, providers)
     # The page builds the payment-type tabs itself from the full list.
     result["trips"] = result.pop("trips_by_type")["all"]
-    result["providers"] = [p.name for p in active_providers()]
+    result["providers"] = [p.name for p in providers]
     return jsonify(result)
 
 

@@ -43,6 +43,7 @@ class CashProvider:
         self.paid = serpapi.SerpApiProvider() if serpapi.key() else None
         self.notes: list[str] = []
         self.paid_calls = 0
+        self.limit = PAID_LOOKUPS_PER_SEARCH  # the page can set this per search
         self.skipped = 0
         self._count_lock = threading.Lock()
 
@@ -69,7 +70,7 @@ class CashProvider:
                                "setting, or run Pointhop on your Mac, to get cash prices.")
         if offers is None and self.paid:
             with self._count_lock:
-                over = self.paid_calls >= PAID_LOOKUPS_PER_SEARCH
+                over = self.paid_calls >= self.limit
                 if over:
                     self.skipped += 1
                 else:
@@ -86,9 +87,10 @@ class CashProvider:
         return offers
 
     def _note_limit(self) -> None:
-        text = (f"Cash prices: used this search's limit of {PAID_LOOKUPS_PER_SEARCH} SerpApi lookups, "
+        text = (f"Cash prices: used this search's limit of {self.limit} SerpApi lookups, "
                 "so some days or connection cities have no cash prices (the dates closest to yours were "
-                "checked first). Searching the same thing again within 6 hours is free.")
+                "checked first). Searching the same thing again within 6 hours is free. "
+                "You can raise the limit under Points & settings.")
         if text not in self.notes:
             self.notes.append(text)
 
