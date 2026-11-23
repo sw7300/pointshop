@@ -151,6 +151,11 @@ class SeatsAeroProvider:
         self.blocked = None
         self.stats: dict = {}
         self.calls = 0
+        self.window: tuple[date, date] | None = None
+
+    def set_window(self, start: date, end: date) -> None:
+        """The engine's whole date range, so each route needs just one lookup."""
+        self.window = (max(start, date.today()), end)
 
     @property
     def notes(self) -> list[str]:
@@ -199,8 +204,12 @@ class SeatsAeroProvider:
         with lock:
             covered, offers = self._cache.get(k, (set(), []))
             if day not in covered:
-                first = max(day - timedelta(days=1), date.today())
-                days = {first + timedelta(days=i) for i in range(4)} | {day}
+                if self.window and self.window[0] <= day <= self.window[1]:
+                    a, b = self.window
+                    days = {a + timedelta(days=i) for i in range((b - a).days + 1)}
+                else:
+                    first = max(day - timedelta(days=1), date.today())
+                    days = {first + timedelta(days=i) for i in range(4)} | {day}
                 params = {
                     "origin_airport": ",".join(airports_in(origin)),
                     "destination_airport": ",".join(airports_in(destination)),

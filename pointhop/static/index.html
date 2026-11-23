@@ -22,7 +22,7 @@
   .src { margin-left: auto; font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--cash-soft); color: var(--cash); }
   main { max-width: 1060px; margin: 0 auto; padding: 8px 28px 60px; }
 
-  form.search { display: grid; grid-template-columns: 1fr 1fr 150px 130px 190px auto; gap: 10px; background: var(--panel);
+  form.search { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,1.3fr) auto; gap: 10px; background: var(--panel);
     border: 1px solid var(--line); border-radius: 14px; padding: 14px; align-items: end; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
   input, select { font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); min-width: 0; }
@@ -51,6 +51,13 @@
   .plist.all .prow.extra { display: grid; }
   .linkbtn { background: none; border: 0; padding: 6px 0 0; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 
+  .days { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 4px; }
+  .day { flex: 0 0 auto; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 6px 10px; cursor: pointer;
+    font: inherit; font-size: 12px; color: var(--muted); text-align: center; min-width: 74px; }
+  .day b { display: block; font-size: 14px; color: var(--ink); }
+  .day.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .day.low b { color: var(--accent); }
+  .datechip { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: #efeee9; color: var(--ink); }
   .filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; background: var(--panel); border: 1px solid var(--line);
     border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
   .filters label { font-size: 11px; }
@@ -91,6 +98,7 @@
   .error { color: var(--warn); }
   @media (max-width: 860px) {
     form.search { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+    form.search .go { grid-column: 1 / -1; }
     main { padding: 8px 12px 40px; } header { padding: 14px 12px 6px; flex-wrap: wrap; } .src { margin-left: 0; }
     .ticket { grid-template-columns: 1fr; }
     .plist { grid-template-columns: 1fr; }
@@ -119,6 +127,14 @@
     <label>From <input name="origin" list="airports" placeholder="TLV" required></label>
     <label>To <input name="destination" list="airports" placeholder="SFO" required></label>
     <label>Date <input name="date" type="date" required></label>
+    <label>Dates
+      <select name="flex_days">
+        <option value="0">Exact date</option>
+        <option value="1">± 1 day</option>
+        <option value="3">± 3 days</option>
+        <option value="7">± 7 days</option>
+      </select>
+    </label>
     <label>Cabin
       <select name="cabin">
         <option value="economy">Economy</option><option value="premium">Premium economy</option>
@@ -267,7 +283,7 @@ async function runSearch(quiet) {
     $("#go").disabled = false; $("#go").textContent = "Search";
   }
 }
-$("#form").addEventListener("submit", e => { e.preventDefault(); REFRESH_MSG = ""; runSearch(false); });
+$("#form").addEventListener("submit", e => { e.preventDefault(); REFRESH_MSG = ""; DAY = "all"; runSearch(false); });
 
 let REFRESH_MSG = "";
 async function refreshPoints() {
@@ -300,6 +316,7 @@ function hm(min) { const h = Math.floor(min / 60), m = min % 60; return (h ? h +
 const FILTER_DEFAULT = { sort: "value", depFrom: 0, depTo: 24, arrFrom: 0, arrTo: 24, maxLay: "any" };
 let FILTER = { ...FILTER_DEFAULT };
 let SHOWN = 40;
+let DAY = "all";
 
 const SORTS = {
   value: ["Best value", t => t.effective_usd],
@@ -319,6 +336,7 @@ const kindOf = t => (t.payment_type === "points" ? (t.self_transfers ? "points2"
 const tabTrips = k => (k === "all" ? LAST.trips : LAST.trips.filter(t => kindOf(t) === k));
 
 function passes(t) {
+  if (DAY !== "all" && t.depart.slice(0, 10) !== DAY) return false;
   const dep = hourOf(t.depart), arr = hourOf(t.arrive);
   if (dep < FILTER.depFrom || dep >= FILTER.depTo) return false;
   if (arr < FILTER.arrFrom || arr >= FILTER.arrTo) return false;
@@ -342,6 +360,24 @@ function hourOptions(sel, last) {
     out.push(`<option value="${h}" ${h === sel ? "selected" : ""}>${h === 24 ? "24:00" : String(h).padStart(2, "0") + ":00"}</option>`);
   }
   return out.join("");
+}
+
+function dayStrip() {
+  if (!LAST_FORM || +LAST_FORM.flex_days === 0) return "";
+  const byDay = {};
+  const saveDay = DAY; DAY = "all";
+  for (const t of tabTrips(TAB).filter(passes)) {
+    const d = t.depart.slice(0, 10);
+    byDay[d] = Math.min(byDay[d] ?? Infinity, t.effective_usd);
+  }
+  DAY = saveDay;
+  const days = Object.keys(byDay).sort();
+  if (!days.length) return "";
+  const low = Math.min(...Object.values(byDay));
+  const chosen = LAST_FORM.date;
+  const btn = (d, label, price) => `<button type="button" class="day ${DAY === d ? "on" : ""} ${price === low ? "low" : ""}" data-day="${d}">${label}<b>${price == null ? "Any" : money(price)}</b></button>`;
+  return `<div class="days">${btn("all", "All dates", null)}${days.map(d =>
+    btn(d, new Date(d + "T12:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) + (d === chosen ? " •" : ""), byDay[d])).join("")}</div>`;
 }
 
 function filterBar() {
@@ -374,6 +410,7 @@ function render() {
   if (d.errors.length) notes.push(`some searches failed (details below)`);
 
   $("#out").innerHTML = `<div class="tabs">${tabHtml}</div>
+    ${dayStrip()}
     ${filterBar()}
     <div class="meta">${esc(notes.join(" · "))}. Prices count points at your value per point.${hiddenByFilter ? ` ${hiddenByFilter} trips hidden by filters.` : ""}</div>
     ${d.errors.length ? `<div class="meta" style="color:var(--warn)">${d.errors.map(esc).join("<br>")}</div>` : ""}
@@ -382,6 +419,7 @@ function render() {
     ${trips.length ? trips.slice(0, SHOWN).map(tripHtml).join("") : `<div class="empty">${hiddenByFilter ? "No trips match these filters. Try widening the times or layover." : emptyMessage()}</div>`}
     ${trips.length > SHOWN ? `<button type="button" class="tab" id="moreres" style="width:100%;text-align:center">Show more (${trips.length - SHOWN} left)</button>` : ""}`;
   for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => { TAB = b.dataset.tab; SHOWN = 40; render(); };
+  for (const b of document.querySelectorAll("[data-day]")) b.onclick = () => { DAY = b.dataset.day; SHOWN = 40; render(); };
   for (const el of document.querySelectorAll("[data-f]")) el.onchange = () => {
     const k = el.dataset.f;
     FILTER[k] = ["depFrom", "depTo", "arrFrom", "arrTo"].includes(k) ? +el.value : el.value;
@@ -469,6 +507,7 @@ function tripHtml(t) {
     <div class="trip-head">
       <span class="price">${money(t.effective_usd)}</span>
       <span class="badge b-${t.payment_type}">${badge}</span>
+      ${LAST_FORM && +LAST_FORM.flex_days ? `<span class="datechip">${fmtDay(t.depart)}</span>` : ""}
       ${t.affordable === false ? `<span class="badge b-short">Not enough points</span>` : ""}
       <span class="breakdown">${esc(parts.join(" + "))} · ${hm(t.travel_minutes)} · ${stops}</span>
       <span class="route">${esc(route)}</span>

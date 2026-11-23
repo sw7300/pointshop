@@ -97,6 +97,7 @@ def api_search():
             min_connection_min=int(float(b.get("min_connection_hours", 3)) * 60),
             max_layover_hours=int(b.get("max_layover_hours", 24)),
             max_stops_per_ticket=max(0, min(3, int(b.get("max_stops_per_ticket", 1)))),
+            flex_days=int(b.get("flex_days", 0)) if int(b.get("flex_days", 0)) in (0, 1, 3, 7) else 0,
             hide_programs=set(b["hide_programs"]) if isinstance(b.get("hide_programs"), list) else set(HIDDEN_BY_DEFAULT),
             hubs=[h.strip().upper() for h in b.get("hubs", []) if h.strip()] or None,
             cpp={k: float(v) for k, v in (b.get("cpp") or {}).items() if v not in ("", None)},

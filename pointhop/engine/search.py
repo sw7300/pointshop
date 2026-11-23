@@ -24,6 +24,13 @@ class SearchParams:
     max_layover_hours: int = 24
     max_stops_per_ticket: int = 1        # a ticket with more stops than this is left out
     hide_programs: set[str] = field(default_factory=set)  # award programs to leave out
+    flex_days: int = 0                   # also try leaving this many days before/after
+
+    def first_days(self) -> list[date]:
+        """Days the trip may start on (never before today)."""
+        today = date.today()
+        days = [self.depart_date + timedelta(days=i) for i in range(-self.flex_days, self.flex_days + 1)]
+        return [d for d in days if d >= today] or [self.depart_date]
     hubs: list[str] | None = None        # None = choose automatically
     max_hubs: int = 8
     cpp: dict[str, float] = field(default_factory=dict)       # cents per point, by program
@@ -42,8 +49,8 @@ class OfferCache:
         self._lock = threading.Lock()
         self.requests = 0
 
-    def fetch_many(self, keys: set[tuple]) -> None:
-        todo = [k for k in keys if k not in self._cache]
+    def fetch_many(self, keys: set[tuple], priority=None) -> None:
+        todo = sorted((k for k in keys if k not in self._cache), key=priority or (lambda k: 0))
         jobs = [(k, p) for k in todo for p in self.providers]
         results: dict[tuple, list[Offer]] = {k: [] for k in todo}
 
@@ -192,29 +199,57 @@ def search(p: SearchParams, providers) -> dict:
     paths = _paths(p)
     max_days = p.max_tickets  # a trip may roll into later days at each connection
 
+    first_days = p.first_days()
+    start, end = first_days[0], first_days[-1]
+    # Sources that can fetch a date range in one go (seats.aero) get the whole window up front.
+    for prov in providers:
+        if hasattr(prov, "set_window"):
+            prov.set_window(start, end + timedelta(days=max_days))
+
     keys = set()
     for path in paths:
         for i, (o, d) in enumerate(zip(path, path[1:])):
-            for extra in range(0, min(i, max_days) + 1):
-                keys.add((o, d, p.depart_date + timedelta(days=extra), p.cabin))
-    cache.fetch_many(keys)
+            for day in first_days:
+                for extra in range(0, min(i, max_days) + 1):
+                    keys.add((o, d, day + timedelta(days=extra), p.cabin))
+
+    def priority(k):
+        """Ask about the chosen date and the direct route first, so any per-search
+        limit on lookups is spent where it matters most."""
+        o, d, day, _ = k
+        return (abs((day - p.depart_date).days), 0 if (o, d) == (p.origin, p.destination) else 1)
+
+    cache.fetch_many(keys, priority)
 
     def leg_offers(o, d, leg_index):
         out = []
-        for extra in range(0, leg_index + 1):
-            out += cache.get(o, d, p.depart_date + timedelta(days=extra), p.cabin)
-        # Keep the cheapest few per leg so the combinations stay manageable.
+        seen_days = set()
+        for day in first_days:
+            for extra in range(0, leg_index + 1):
+                dd = day + timedelta(days=extra)
+                if dd not in seen_days:
+                    seen_days.add(dd)
+                    out += cache.get(o, d, dd, p.cabin)
+        # Keep the cheapest few per leg (per day when dates are flexible) so the
+        # combinations stay manageable.
         out = [x for x in out if x.stops <= p.max_stops_per_ticket and x.program not in p.hide_programs]
         out.sort(key=lambda x: offer_value(x, p.cpp))
-        return out[:40]
+        keep, per_day = [], {}
+        cap = 40 if p.flex_days == 0 else 12
+        for x in out:
+            k = x.depart.date()
+            if per_day.get(k, 0) < cap:
+                per_day[k] = per_day.get(k, 0) + 1
+                keep.append(x)
+        return keep
 
     trips: list[Trip] = []
     for path in paths:
         legs = [leg_offers(o, d, i) for i, (o, d) in enumerate(zip(path, path[1:]))]
         if not all(legs):
             continue
-        # First leg must leave on the requested date.
-        legs[0] = [o for o in legs[0] if o.depart.date() == p.depart_date]
+        # First leg must leave within the chosen dates.
+        legs[0] = [o for o in legs[0] if start <= o.depart.date() <= end]
 
         def extend(chosen: list[Offer], lays: list[Layover], i: int):
             if i == len(legs):
@@ -244,7 +279,8 @@ def search(p: SearchParams, providers) -> dict:
         per_route: dict[tuple, int] = {}
         shown = []
         for t in subset:
-            route = (tuple(o.destination for o in t.tickets), t.payment_type)
+            route = (tuple(o.destination for o in t.tickets), t.payment_type,
+                     t.tickets[0].depart.date() if p.flex_days else None)
             if per_route.get(route, 0) >= p.per_route:
                 continue
             per_route[route] = per_route.get(route, 0) + 1

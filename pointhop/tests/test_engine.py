@@ -327,3 +327,44 @@ class PointsValueTests(unittest.TestCase):
         r = search(SearchParams("TLV", "EWR", DAY, max_tickets=1), [FakeProvider(offers)])
         [trip] = [t for t in r["trips_by_type"]["all"] if t["payment_type"] == "points"]
         self.assertEqual((trip["tickets"][0]["cash_equiv"], trip["tickets"][0]["cash_equiv_same_flight"]), (500, False))
+
+
+class FlexibleDateTests(unittest.TestCase):
+    def test_finds_trips_on_nearby_days(self):
+        offers = [offer("TLV", "EWR", "2027-02-26T10:00", "2027-02-26T15:00", 400),
+                  offer("TLV", "EWR", "2027-03-01T10:00", "2027-03-01T15:00", 900),
+                  offer("TLV", "EWR", "2027-03-05T10:00", "2027-03-05T15:00", 300)]
+        exact = search(SearchParams("TLV", "EWR", DAY, max_tickets=1), [FakeProvider(offers)])
+        flex3 = search(SearchParams("TLV", "EWR", DAY, max_tickets=1, flex_days=3), [FakeProvider(offers)])
+        flex7 = search(SearchParams("TLV", "EWR", DAY, max_tickets=1, flex_days=7), [FakeProvider(offers)])
+        self.assertEqual([t["cash_usd"] for t in exact["trips_by_type"]["all"]], [900])
+        self.assertEqual(sorted(t["cash_usd"] for t in flex3["trips_by_type"]["all"]), [400, 900])
+        self.assertEqual(sorted(t["cash_usd"] for t in flex7["trips_by_type"]["all"]), [300, 400, 900])
+
+    def test_cash_lookups_are_capped_per_search(self):
+        import providers.cash as cash
+
+        class Paid:
+            calls = 0
+            def search(self, o, d, day, cabin):
+                Paid.calls += 1
+                return []
+
+        cash._cache.clear(); cash._free_route_blocked_until = 0
+        p = cash.CashProvider(); p.free, p.paid = None, Paid()
+        for i in range(cash.PAID_LOOKUPS_PER_SEARCH + 5):
+            p.search("TLV", "ATH", date(2030, 1, 1) + __import__("datetime").timedelta(days=i), "economy")
+        self.assertEqual(Paid.calls, cash.PAID_LOOKUPS_PER_SEARCH)
+        self.assertIn("limit", p.notes[0])
+
+    def test_seats_aero_uses_one_lookup_for_the_whole_window(self):
+        from datetime import timedelta
+        from providers.seatsaero import SeatsAeroProvider
+        prov = SeatsAeroProvider("k")
+        calls = []
+        prov._get = lambda params: calls.append((params["start_date"], params["end_date"])) or {"data": []}
+        start = date.today() + timedelta(days=30)
+        prov.set_window(start - timedelta(days=7), start + timedelta(days=9))
+        for i in range(-7, 10):
+            prov.search("TLV", "LHR", start + timedelta(days=i), "economy")
+        self.assertEqual(len(calls), 1)

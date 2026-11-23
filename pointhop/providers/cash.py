@@ -11,6 +11,7 @@ kept for 6 hours so repeat searches cost nothing.
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 from datetime import date
@@ -21,6 +22,9 @@ from providers.base import Blocked
 
 CACHE_HOURS = 6
 SKIP_FREE_ROUTE_MINUTES = 60
+# Most SerpApi lookups one search may use (saved results don't count). Change with
+# the SERPAPI_MAX_PER_SEARCH setting.
+PAID_LOOKUPS_PER_SEARCH = int(os.environ.get("SERPAPI_MAX_PER_SEARCH", "40"))
 
 _cache: dict[tuple, tuple[float, list[Offer]]] = {}
 _lock = threading.Lock()
@@ -38,6 +42,9 @@ class CashProvider:
         self.free = googleflights.GoogleFlightsProvider() if googleflights.available() else None
         self.paid = serpapi.SerpApiProvider() if serpapi.key() else None
         self.notes: list[str] = []
+        self.paid_calls = 0
+        self.skipped = 0
+        self._count_lock = threading.Lock()
 
     def search(self, origin: str, destination: str, day: date, cabin: str) -> list[Offer]:
         global _free_route_blocked_until
@@ -61,6 +68,15 @@ class CashProvider:
                                "Google refused direct requests from this server. Add a SERPAPI_KEY "
                                "setting, or run Pointhop on your Mac, to get cash prices.")
         if offers is None and self.paid:
+            with self._count_lock:
+                over = self.paid_calls >= PAID_LOOKUPS_PER_SEARCH
+                if over:
+                    self.skipped += 1
+                else:
+                    self.paid_calls += 1
+            if over:
+                self._note_limit()
+                return []
             offers = self.paid.search(origin, destination, day, cabin)
         if offers is None:
             raise error or Blocked("no cash price source is set up")
@@ -68,6 +84,13 @@ class CashProvider:
         with _lock:
             _cache[k] = (time.time(), offers)
         return offers
+
+    def _note_limit(self) -> None:
+        text = (f"Cash prices: used this search's limit of {PAID_LOOKUPS_PER_SEARCH} SerpApi lookups, "
+                "so some days or connection cities have no cash prices (the dates closest to yours were "
+                "checked first). Searching the same thing again within 6 hours is free.")
+        if text not in self.notes:
+            self.notes.append(text)
 
     def _note(self, text: str) -> None:
         if text not in self.notes:
