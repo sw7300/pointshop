@@ -28,7 +28,8 @@ class SearchParams:
     max_hubs: int = 8
     cpp: dict[str, float] = field(default_factory=dict)       # cents per point, by program
     balances: dict[str, int] = field(default_factory=dict)    # programs and card currencies
-    limit: int = 40                      # results returned per payment type
+    limit: int = 250                     # trips returned (the page sorts and filters them)
+    per_route: int = 12                  # at most this many trips through the same cities, same payment type
 
 
 class OfferCache:
@@ -178,25 +179,42 @@ def search(p: SearchParams, providers) -> dict:
     # Trips you can pay for first, then by real cost.
     trips.sort(key=lambda t: (t.affordable is False, t.effective_usd, duration(t)))
 
-    def spread(subset: list[Trip]) -> list[dict]:
-        """A spread of routes instead of 50 near-copies of the cheapest one."""
+    def spread(subset: list[Trip], limit: int) -> list[Trip]:
+        """A spread of routes instead of many near-copies of the cheapest one."""
         per_route: dict[tuple, int] = {}
         shown = []
         for t in subset:
             route = (tuple(o.destination for o in t.tickets), t.payment_type)
-            if per_route.get(route, 0) >= 3:
+            if per_route.get(route, 0) >= p.per_route:
                 continue
             per_route[route] = per_route.get(route, 0) + 1
-            shown.append({**t.to_dict(), "travel_minutes": round(duration(t))})
-            if len(shown) >= p.limit:
+            shown.append(t)
+            if len(shown) >= limit:
                 break
         return shown
 
-    by_type = {"all": spread(trips)}
+    kinds = {
+        "points": [t for t in trips if t.payment_type == "points" and not t.self_transfers],
+        "points2": [t for t in trips if t.payment_type == "points" and t.self_transfers],
+        "mixed": [t for t in trips if t.payment_type == "mixed"],
+        "cash": [t for t in trips if t.payment_type == "cash"],
+    }
+    # Every kind of trip gets its own share, so cheap cash fares can't crowd out
+    # the points trips (each tab on the page filters this one list).
+    chosen: dict[int, Trip] = {}
+    for subset in kinds.values():
+        for t in spread(subset, p.limit // 2):
+            chosen[id(t)] = t
+    for t in spread(trips, p.limit):
+        chosen.setdefault(id(t), t)
+    combined = sorted(chosen.values(), key=lambda t: (t.affordable is False, t.effective_usd, duration(t)))
+    as_dict = {id(t): {**t.to_dict(), "travel_minutes": round(duration(t))} for t in combined}
+
+    by_type = {"all": [as_dict[id(t)] for t in combined]}
     best = {}
     for kind in ("points", "cash", "mixed"):
         subset = [t for t in trips if t.payment_type == kind]
-        by_type[kind] = spread(subset)
+        by_type[kind] = [as_dict[id(t)] for t in combined if t.payment_type == kind]
         if subset:
             best[kind] = round(subset[0].effective_usd, 2)
 

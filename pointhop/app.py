@@ -108,6 +108,8 @@ def api_search():
         return jsonify({"error": "Origin and destination are the same."}), 400
 
     result = search(params, active_providers())
+    # The page builds the payment-type tabs itself from the full list.
+    result["trips"] = result.pop("trips_by_type")["all"]
     result["providers"] = [p.name for p in active_providers()]
     return jsonify(result)
 
