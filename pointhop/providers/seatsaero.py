@@ -60,15 +60,25 @@ def _to_local(t: datetime, airport: str, utc: bool) -> datetime:
     return t
 
 
-def to_offers(data: list[dict], cabin: str, wanted_days: set[date]) -> list[Offer]:
-    """Turn seats.aero search results (with include_trips) into Offers."""
+def to_offers(data: list[dict], cabin: str, wanted_days: set[date], stats: dict | None = None) -> list[Offer]:
+    """Turn seats.aero search results (with include_trips) into Offers.
+    `stats` (optional) counts where results drop out, to explain empty searches."""
+    stats = stats if stats is not None else {}
+    bump = lambda k, n=1: stats.__setitem__(k, stats.get(k, 0) + n)
     offers, seen = [], set()
     for avail in data or []:
+        bump("listings")
         program = SEATS_AERO_SOURCES.get(avail.get("Source", ""))
         if not program:
+            bump("other_programs")
             continue  # a program you can't earn or transfer into
-        for trip in avail.get("AvailabilityTrips") or []:
+        trips = avail.get("AvailabilityTrips") or []
+        if not trips:
+            bump("no_flight_details")
+        for trip in trips:
+            bump("trips")
             if (trip.get("Cabin") or "").lower() != cabin or not trip.get("MileageCost"):
+                bump("other_cabin")
                 continue
             segs_raw = sorted(trip.get("AvailabilitySegments") or [], key=lambda s: s.get("Order", 0))
             if not segs_raw or trip.get("ID") in seen:
@@ -86,6 +96,7 @@ def to_offers(data: list[dict], cabin: str, wanted_days: set[date]) -> list[Offe
                 for s in segs_raw
             )
             if segs[0].depart.date() not in wanted_days:
+                bump("other_dates")
                 continue
             taxes = (trip.get("TotalTaxes") or 0) / 100 * TO_USD.get((trip.get("TaxesCurrency") or "").upper(), 1.0)
             offers.append(Offer(
@@ -106,6 +117,29 @@ class SeatsAeroProvider:
         self._lock = threading.Lock()
         self._locks: dict[tuple, threading.Lock] = {}
         self.blocked = None
+        self.stats: dict = {}
+        self.calls = 0
+
+    @property
+    def notes(self) -> list[str]:
+        s = self.stats
+        if not self.calls:
+            return []
+        parts = [f"seats.aero: {self.calls} route lookups returned {s.get('listings', 0)} award listings"]
+        if s.get("listings"):
+            detail = []
+            for k, label in [("other_programs", "in programs you can't use"),
+                             ("no_flight_details", "without flight times"),
+                             ("other_cabin", "trips in a different cabin"),
+                             ("other_dates", "trips on other dates")]:
+                if s.get(k):
+                    detail.append(f"{s[k]} {label}")
+            if detail:
+                parts.append("(" + ", ".join(detail) + ")")
+            parts.append(f"→ {s.get('offers', 0)} usable prices.")
+        else:
+            parts.append("for these routes and dates.")
+        return [" ".join(parts)]
 
     def _get(self, params: dict) -> dict:
         req = urllib.request.Request(API + "?" + urllib.parse.urlencode(params),
@@ -143,12 +177,15 @@ class SeatsAeroProvider:
                 data, pages = [], 0
                 while True:
                     body = self._get(params)
+                    self.calls += 1
                     data += body.get("data") or []
                     pages += 1
                     if not body.get("hasMore") or pages >= 3:
                         break
                     params["cursor"] = body.get("cursor")
                     params["skip"] = len(data)
-                offers = offers + to_offers(data, cabin, days - covered)
+                new = to_offers(data, cabin, days - covered, self.stats)
+                self.stats["offers"] = self.stats.get("offers", 0) + len(new)
+                offers = offers + new
                 self._cache[k] = (covered | days, offers)
         return [o for o in offers if o.depart.date() == day]

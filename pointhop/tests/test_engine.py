@@ -140,3 +140,52 @@ class SeatsAeroParsingTests(unittest.TestCase):
         [o] = to_offers(data, "economy", {DAY})
         self.assertEqual(o.program, "virgin")
         self.assertAlmostEqual(o.cash_usd, 127.0)
+
+
+class CashFallbackTests(unittest.TestCase):
+    def test_serpapi_parsing(self):
+        from providers.serpapi import to_offers
+        body = {"best_flights": [{"price": 142, "flights": [
+            {"departure_airport": {"id": "TLV", "time": "2027-03-01 06:10"},
+             "arrival_airport": {"id": "ATH", "time": "2027-03-01 08:25"},
+             "airline": "Israir", "flight_number": "6H 501"}]}], "other_flights": [{"price": None, "flights": []}]}
+        [o] = to_offers(body, "TLV", "ATH", DAY, "economy")
+        self.assertEqual((o.segments[0].flight_no, o.cash_usd, o.depart.hour), ("6H 501", 142.0, 6))
+
+    def test_uses_serpapi_after_google_refuses_and_caches(self):
+        import providers.cash as cash
+
+        class Refused:
+            calls = 0
+            def search(self, *a):
+                Refused.calls += 1
+                raise RuntimeError("Google Flights returned an error response (HTTP 429).")
+
+        class Paid:
+            calls = 0
+            def search(self, o, d, day, cabin):
+                Paid.calls += 1
+                return [offer(o, d, "2027-03-01T06:00", "2027-03-01T08:00", 99)]
+
+        cash._cache.clear(); cash._free_route_blocked_until = 0
+        p = cash.CashProvider(); p.free, p.paid = Refused(), Paid()
+        self.assertEqual(p.search("TLV", "ATH", DAY, "economy")[0].cash_usd, 99)
+        p.search("TLV", "ATH", DAY, "economy")          # cached: no new calls
+        p.search("TLV", "LCA", DAY, "economy")          # free route skipped for an hour
+        self.assertEqual((Refused.calls, Paid.calls), (1, 2))
+        self.assertIn("SerpApi", p.notes[0])
+        cash._free_route_blocked_until = 0
+
+
+class SeatsAeroNotesTests(unittest.TestCase):
+    def test_counts_explain_empty_results(self):
+        from providers.seatsaero import SeatsAeroProvider
+        p = SeatsAeroProvider("k")
+        p._get = lambda params: {"data": [
+            {"Source": "american", "AvailabilityTrips": []},
+            {"Source": "united", "AvailabilityTrips": []},
+            {"Source": "delta", "AvailabilityTrips": [{"ID": "x", "Cabin": "business", "MileageCost": 90000}]}]}
+        self.assertEqual(p.search("TLV", "JFK", date(2030, 3, 1), "economy"), [])
+        note = p.notes[0]
+        for text in ["3 award listings", "1 in programs you can't use", "1 without flight times", "1 trips in a different cabin", "0 usable"]:
+            self.assertIn(text, note)

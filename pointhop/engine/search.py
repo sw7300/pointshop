@@ -3,6 +3,7 @@ paying each ticket with cash or points, and ranks the result by real cost."""
 from __future__ import annotations
 
 import itertools
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -34,7 +35,8 @@ class OfferCache:
     def __init__(self, providers):
         self.providers = providers
         self._cache: dict[tuple, list[Offer]] = {}
-        self.errors: list[str] = []
+        self.errors: dict[str, list[str]] = {}   # message -> routes it happened on
+        self._lock = threading.Lock()
         self.requests = 0
 
     def fetch_many(self, keys: set[tuple]) -> None:
@@ -47,7 +49,8 @@ class OfferCache:
             try:
                 return job[0], provider.search(o, d, day, cabin)
             except Exception as e:  # one broken airline shouldn't sink the search
-                self.errors.append(f"{provider.name} {o}-{d} {day}: {e}")
+                with self._lock:
+                    self.errors.setdefault(f"{provider.name}: {e}", []).append(f"{o}-{d} {day}")
                 return job[0], []
 
         # Real airline providers set their own pace; keep this pool small.
@@ -198,5 +201,7 @@ def search(p: SearchParams, providers) -> dict:
         "best_by_type": best,
         "routes_checked": [" → ".join(x) for x in paths],
         "requests": cache.requests,
-        "errors": cache.errors[:20],
+        "errors": [msg + (f" ({routes[0]})" if len(routes) == 1 else f" ({len(routes)} route lookups)")
+                   for msg, routes in list(cache.errors.items())[:10]],
+        "notes": [n for prov in providers for n in getattr(prov, "notes", [])],
     }

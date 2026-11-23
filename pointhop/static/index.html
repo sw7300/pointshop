@@ -210,11 +210,12 @@ function render() {
   }).join("");
   const trips = d.trips_by_type[TAB] || [];
   const notes = [`${num(d.total_found)} combinations from ${d.routes_checked.length} routes`, `${d.requests} searches`];
-  if (d.errors.length) notes.push(`${d.errors.length} airline searches failed`);
+  if (d.errors.length) notes.push(`some searches failed (details below)`);
 
   $("#out").innerHTML = `<div class="tabs">${tabHtml}</div>
     <div class="meta">${esc(notes.join(" · "))}. Prices count points at your value per point.</div>
     ${d.errors.length ? `<div class="meta" style="color:var(--warn)">${d.errors.map(esc).join("<br>")}</div>` : ""}
+    ${(d.notes || []).length ? `<div class="meta">${d.notes.map(esc).join("<br>")}</div>` : ""}
     ${trips.length ? trips.map(tripHtml).join("") : `<div class="empty">No trips of this kind. Try more self-transfers, a different date, or other connection cities.</div>`}`;
   for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => { TAB = b.dataset.tab; render(); };
 }

@@ -13,7 +13,8 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 from engine.airports import AIRPORTS, DEFAULT_HUBS
 from engine.programs import PROGRAMS, TRANSFERS
 from engine.search import SearchParams, search
-from providers.googleflights import GoogleFlightsProvider, available as google_available
+from providers.cash import CashProvider, configured as cash_configured
+from providers.googleflights import GoogleFlightsProvider
 from providers.sample import SampleProvider
 from providers.seatsaero import SeatsAeroProvider, key as seats_aero_key
 
@@ -34,7 +35,7 @@ def require_password():
     return Response("Password required", 401, {"WWW-Authenticate": 'Basic realm="Pointhop"'})
 
 # Which data sources to use.
-#   google        real cash fares from Google Flights (needs the "flights" package)
+#   google        real cash fares from Google Flights: free route first, SerpApi (SERPAPI_KEY) as backup
 #   seatsaero     real award prices from your seats.aero key (SEATS_AERO_KEY setting)
 #   sample-awards made-up award prices, clearly labeled
 #   sample        made-up cash and award prices
@@ -43,13 +44,14 @@ AVAILABLE = {
     "sample": lambda: SampleProvider(include_cash=True),
     "sample-awards": lambda: SampleProvider(include_cash=False),
     "sample-cash": lambda: SampleProvider(include_awards=False),
-    "google": GoogleFlightsProvider,
+    "google": CashProvider,         # free Google Flights route, SerpApi as backup
+    "google-direct": GoogleFlightsProvider,
     "seatsaero": SeatsAeroProvider,
 }
 
 
 def default_providers() -> str:
-    cash = google_available()
+    cash = cash_configured()
     awards = bool(seats_aero_key())
     if not cash and not awards:
         return "sample"
