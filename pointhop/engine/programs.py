@@ -41,6 +41,9 @@ PROGRAMS = {
     "saudia": _p("Saudia", "Saudia AlFursan", 1.0, "https://www.saudia.com/alfursan", "saudia"),
 }
 
+# Programs left out of results unless you switch them back on in settings.
+HIDDEN_BY_DEFAULT = ["smiles"]
+
 # seats.aero program code -> our program key
 SEATS_AERO_SOURCES = {v["seats_aero"]: k for k, v in PROGRAMS.items()}
 

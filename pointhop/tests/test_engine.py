@@ -268,3 +268,16 @@ class StopsTests(unittest.TestCase):
                                         "ArrivesAt": "2027-03-01T18:40:00Z"}]}]
         [o] = to_offers(data, "economy", {DAY})
         self.assertEqual(o.stops, 2)
+
+
+class HiddenProgramTests(unittest.TestCase):
+    def test_hidden_programs_are_left_out(self):
+        offers = [offer("TLV", "EWR", "2027-03-01T10:00", "2027-03-01T15:00", 20, "smiles", 10000),
+                  offer("TLV", "EWR", "2027-03-01T11:00", "2027-03-01T16:00", 50, "united", 30000)]
+        r = search(SearchParams("TLV", "EWR", DAY, max_tickets=1, hide_programs={"smiles"}), [FakeProvider(offers)])
+        self.assertEqual([t["tickets"][0]["program"] for t in r["trips_by_type"]["all"]], ["united"])
+
+    def test_app_hides_smiles_unless_told_otherwise(self):
+        import app
+        c = app.app.test_client()
+        self.assertIn("smiles", c.get("/api/meta").get_json()["hidden_by_default"])

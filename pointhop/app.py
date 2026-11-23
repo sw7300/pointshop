@@ -11,7 +11,7 @@ from datetime import date
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from engine.airports import AIRPORTS, DEFAULT_HUBS, METROS
-from engine.programs import PROGRAMS, TRANSFERS
+from engine.programs import HIDDEN_BY_DEFAULT, PROGRAMS, TRANSFERS
 from engine.search import SearchParams, search
 from providers.cash import CashProvider, configured as cash_configured
 from providers.googleflights import GoogleFlightsProvider
@@ -74,6 +74,7 @@ def meta():
     return jsonify({
         "programs": PROGRAMS,
         "transfers": TRANSFERS,
+        "hidden_by_default": HIDDEN_BY_DEFAULT,
         "airports": {**{k: v[0] for k, v in sorted(METROS.items())},
                      **{k: v[0] for k, v in sorted(AIRPORTS.items()) if k not in METROS}},
         "default_hubs": DEFAULT_HUBS,
@@ -96,6 +97,7 @@ def api_search():
             min_connection_min=int(float(b.get("min_connection_hours", 3)) * 60),
             max_layover_hours=int(b.get("max_layover_hours", 24)),
             max_stops_per_ticket=max(0, min(3, int(b.get("max_stops_per_ticket", 1)))),
+            hide_programs=set(b["hide_programs"]) if isinstance(b.get("hide_programs"), list) else set(HIDDEN_BY_DEFAULT),
             hubs=[h.strip().upper() for h in b.get("hubs", []) if h.strip()] or None,
             cpp={k: float(v) for k, v in (b.get("cpp") or {}).items() if v not in ("", None)},
             balances={k: int(v) for k, v in (b.get("balances") or {}).items() if v not in ("", None, 0)},

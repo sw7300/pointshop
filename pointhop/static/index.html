@@ -37,6 +37,8 @@
   .set-card h4 { margin: 0; font-size: 13px; }
   .set-card .row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; align-items: end; }
   .set-card input { width: 100%; }
+  .set-card .hide { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; }
+  .set-card .hide input { width: auto; margin: 0; }
   .hint { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
 
   .tabs { display: flex; gap: 8px; margin: 22px 0 12px; flex-wrap: wrap; }
@@ -153,13 +155,14 @@ async function init() {
   for (const [k, p] of ordered) {
     cards.push(`<div class="set-card"><h4>${esc(p.name)}</h4><div class="row">
       <label>Value (¢/${esc(p.unit.replace(/s$/, ""))}) <input data-cpp="${k}" type="number" step="0.05" min="0" placeholder="${p.default_cpp}"></label>
-      <label>Balance <input data-bal="${k}" type="number" min="0" step="1000" placeholder="0"></label></div></div>`);
+      <label>Balance <input data-bal="${k}" type="number" min="0" step="1000" placeholder="0"></label></div>
+      <label class="hide"><input data-hide="${k}" type="checkbox"> Hide from results</label></div>`);
   }
   for (const [k, c] of Object.entries(META.transfers)) {
-    const to = Object.keys(c.partners).map(p => META.programs[p]?.short ?? p).join(", ");
+    const to = Object.entries(c.partners).map(([p, r]) => (META.programs[p]?.short ?? p) + (r !== 1 ? ` (1,000 → ${Math.round(r * 1000)})` : "")).join(", ");
     cards.push(`<div class="set-card"><h4>${esc(c.name)}</h4>
       <label>Balance <input data-bal="${k}" type="number" min="0" step="1000" placeholder="0"></label>
-      <p class="hint">Transfers 1:1 to ${esc(to)}</p></div>`);
+      <p class="hint">Transfers to ${esc(to)}. Others 1:1.</p></div>`);
   }
   $("#programs").innerHTML = cards.join("");
 
@@ -169,6 +172,8 @@ async function init() {
   for (const el of document.querySelectorAll("input[name], select[name]")) if (saved[el.name] != null) el.value = saved[el.name];
   for (const el of document.querySelectorAll("[data-cpp]")) el.value = saved.cpp?.[el.dataset.cpp] ?? "";
   for (const el of document.querySelectorAll("[data-bal]")) el.value = saved.balances?.[el.dataset.bal] ?? "";
+  const hidden = saved.hide_programs ?? META.hidden_by_default;
+  for (const el of document.querySelectorAll("[data-hide]")) el.checked = hidden.includes(el.dataset.hide);
 }
 
 function readForm() {
@@ -178,6 +183,7 @@ function readForm() {
   f.cpp = {}; f.balances = {};
   for (const el of document.querySelectorAll("[data-cpp]")) if (el.value) f.cpp[el.dataset.cpp] = el.value;
   for (const el of document.querySelectorAll("[data-bal]")) if (el.value) f.balances[el.dataset.bal] = el.value;
+  f.hide_programs = [...document.querySelectorAll("[data-hide]")].filter(el => el.checked).map(el => el.dataset.hide);
   return f;
 }
 
