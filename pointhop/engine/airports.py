@@ -80,6 +80,48 @@ AIRPORTS = {
     "BER": ("Berlin", 52.37, 13.50, 1),
     "VKO": ("Moscow Vnukovo", 55.60, 37.27, 3),
     "SVO": ("Moscow Sheremetyevo", 55.97, 37.41, 3),
+    # Vacation airports
+    "SKG": ("Thessaloniki", 40.52, 22.97, 2),
+    "HER": ("Heraklion, Crete", 35.34, 25.18, 2),
+    "CHQ": ("Chania, Crete", 35.53, 24.15, 2),
+    "RHO": ("Rhodes", 36.41, 28.09, 2),
+    "JTR": ("Santorini", 36.40, 25.48, 2),
+    "JMK": ("Mykonos", 37.44, 25.35, 2),
+    "CFU": ("Corfu", 39.60, 19.91, 2),
+    "KGS": ("Kos", 36.79, 27.09, 2),
+    "ZTH": ("Zakynthos", 37.75, 20.88, 2),
+    "PFO": ("Paphos", 34.72, 32.49, 2),
+    "PMI": ("Palma de Mallorca", 39.55, 2.74, 1),
+    "IBZ": ("Ibiza", 38.87, 1.37, 1),
+    "MAH": ("Menorca", 39.86, 4.22, 1),
+    "TFS": ("Tenerife South", 28.04, -16.57, 0),
+    "LPA": ("Gran Canaria", 27.93, -15.39, 0),
+    "ACE": ("Lanzarote", 28.95, -13.61, 0),
+    "FUE": ("Fuerteventura", 28.45, -13.86, 0),
+    "SPU": ("Split", 43.54, 16.30, 1),
+    "DBV": ("Dubrovnik", 42.56, 18.27, 1),
+    "ZAD": ("Zadar", 44.11, 15.35, 1),
+    "OPO": ("Porto", 41.24, -8.68, 0),
+    "FAO": ("Faro", 37.01, -7.97, 0),
+    "FNC": ("Madeira", 32.70, -16.77, 0),
+    "AGP": ("Malaga", 36.67, -4.50, 1),
+    "ALC": ("Alicante", 38.28, -0.56, 1),
+    "SVQ": ("Seville", 37.42, -5.89, 1),
+    "CTA": ("Catania, Sicily", 37.47, 15.07, 1),
+    "PMO": ("Palermo, Sicily", 38.18, 13.10, 1),
+    "CAG": ("Cagliari, Sardinia", 39.25, 9.06, 1),
+    "OLB": ("Olbia, Sardinia", 40.90, 9.52, 1),
+    "NAP": ("Naples", 40.88, 14.29, 1),
+    "AYT": ("Antalya", 36.90, 30.80, 3),
+    "DLM": ("Dalaman", 36.71, 28.79, 3),
+    "BJV": ("Bodrum", 37.25, 27.66, 3),
+    "TGD": ("Podgorica", 42.36, 19.25, 1),
+    "TIV": ("Tivat", 42.40, 18.72, 1),
+    "TIA": ("Tirana", 41.41, 19.72, 1),
+    "BOJ": ("Burgas", 42.57, 27.52, 2),
+    "VAR": ("Varna", 43.23, 27.83, 2),
+    "TBS": ("Tbilisi", 41.67, 44.95, 4),
+    "BUS": ("Batumi", 41.61, 41.60, 4),
 }
 
 # City codes that search every airport in that city at once.
@@ -97,12 +139,29 @@ METROS = {
     "SEL": ("Seoul (all airports)", ["ICN", "GMP"]),
     "DXB": ("Dubai (all airports)", ["DXB", "DWC", "SHJ"]),
     "MOW": ("Moscow (all airports)", ["SVO", "VKO"]),
+    # Vacation areas (type the name, e.g. "Greek islands")
+    "GREEK ISLANDS": ("Crete, Rhodes, Santorini, Mykonos, Corfu, Kos, Zakynthos",
+                      ["HER", "CHQ", "RHO", "JTR", "JMK", "CFU", "KGS", "ZTH"]),
+    "GREECE": ("Athens, Thessaloniki and the islands",
+               ["ATH", "SKG", "HER", "CHQ", "RHO", "JTR", "JMK", "CFU", "KGS", "ZTH"]),
+    "CYPRUS": ("Larnaca and Paphos", ["LCA", "PFO"]),
+    "BALEARICS": ("Mallorca, Ibiza, Menorca", ["PMI", "IBZ", "MAH"]),
+    "CANARY ISLANDS": ("Tenerife, Gran Canaria, Lanzarote, Fuerteventura", ["TFS", "LPA", "ACE", "FUE"]),
+    "SOUTHERN SPAIN": ("Malaga, Alicante, Seville", ["AGP", "ALC", "SVQ"]),
+    "PORTUGAL": ("Lisbon, Porto, Faro, Madeira", ["LIS", "OPO", "FAO", "FNC"]),
+    "CROATIA COAST": ("Split, Dubrovnik, Zadar", ["SPU", "DBV", "ZAD"]),
+    "ITALIAN ISLANDS": ("Sicily and Sardinia", ["CTA", "PMO", "CAG", "OLB"]),
+    "SOUTHERN ITALY": ("Naples, Sicily", ["NAP", "CTA", "PMO"]),
+    "TURKISH RIVIERA": ("Antalya, Dalaman, Bodrum", ["AYT", "DLM", "BJV"]),
+    "MONTENEGRO ALBANIA": ("Podgorica, Tivat, Tirana", ["TGD", "TIV", "TIA"]),
+    "BULGARIA COAST": ("Burgas and Varna", ["BOJ", "VAR"]),
+    "GEORGIA": ("Tbilisi and Batumi", ["TBS", "BUS"]),
 }
 
 
 def airports_in(code: str) -> list[str]:
-    """The airports a code stands for: a city code's airports, or the airport itself."""
-    code = code.upper()
+    """The airports a code stands for: a city or area's airports, or the airport itself."""
+    code = " ".join(code.upper().replace("-", " ").replace("_", " ").split())
     if code in METROS:
         return list(METROS[code][1])
     return [code]
@@ -144,6 +203,9 @@ def pick_hubs(origin: str, destination: str, max_hubs: int = 8, max_detour: floa
     if not known(origin) or not known(destination):
         return []
     direct = distance_km(origin, destination) or 1
+    if direct < 2500:
+        # On short trips a bigger detour is normal (e.g. reaching Greek islands through Athens).
+        max_detour = max(max_detour, 1.8)
     scored = []
     for h in candidates or DEFAULT_HUBS:
         if same_place(h, origin) or same_place(h, destination) or h not in AIRPORTS:

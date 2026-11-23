@@ -85,8 +85,8 @@ def meta():
 def api_search():
     b = request.get_json(force=True)
     try:
-        origin = b["origin"].strip().upper()
-        destination = b["destination"].strip().upper()
+        origin = " ".join(b["origin"].upper().replace("-", " ").split())
+        destination = " ".join(b["destination"].upper().replace("-", " ").split())
         params = SearchParams(
             origin=origin,
             destination=destination,
